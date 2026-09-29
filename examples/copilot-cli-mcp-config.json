@@ -1,6 +1,22 @@
 {
+  "mcpServers": {
+    "exor-devops-onprem": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "C:\\path\\to\\Exor-devops-onprem-mcp\\dist\\index.js"
+      ],
+      "env": {
+        "ADO_BASE_URL": "http://server:8080/tfs/CollectionName",
+        "ADO_DEFAULT_PROJECT": "ProjectName",
+        "ADO_API_VERSION": "5.1",
+        "ADO_COMMENTS_API_VERSION": "5.1-preview.3",
+        "ADO_USE_DEFAULT_CREDENTIALS": "true"
+      }
+    }
+  },
   "pluginSettings": {
-    "azure-devops-onprem": {
+    "exor-devops-onprem": {
       "automaticCodeReviewPR": false
     }
   }

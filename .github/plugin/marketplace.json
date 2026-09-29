@@ -9,7 +9,7 @@
   },
   "plugins": [
     {
-      "name": "azure-devops-onprem",
+      "name": "exor-devops-onprem",
       "description": "Azure DevOps Server / TFS on-prem skill bundle for Copilot CLI",
       "version": "0.1.0",
       "repository": "https://github.com/LudvigExor/Exor-devops-onprem-mcp",
@@ -22,7 +22,7 @@
         "copilot-cli"
       ],
       "mcpServers": {
-        "azure-devops-onprem": {
+        "exor-devops-onprem": {
           "type": "stdio",
           "command": "node",
           "args": [

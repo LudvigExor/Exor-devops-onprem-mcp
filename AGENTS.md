@@ -107,7 +107,7 @@ Om pull requesten har relaterade work items ska agenten också läsa in relevant
 
 Undvik att fylla kommentaren med rena stilåsikter om det inte påverkar korrekthet eller underhållbarhet tydligt.
 
-När granskningen är klar får agenten posta en sammanfattande kommentar i PR:n, men agenten får inte approve:a, decline:a eller på annat sätt ändra PR:ns beslutsläge.
+När granskningen är klar och användaren har bett om kodgranskning av PR:n ska agenten posta exakt en sammanfattande kommentar i PR:n via MCP-verktyget för PR-kommentarer, men agenten får inte approve:a, decline:a eller på annat sätt ändra PR:ns beslutsläge.
 
 ## Regler för kodgranskning via work item
 

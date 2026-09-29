@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "azure-devops-onprem": {
+    "exor-devops-onprem": {
       "type": "stdio",
       "command": "node",
       "args": [

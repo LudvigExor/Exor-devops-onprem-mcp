@@ -219,7 +219,7 @@ const AI_COMMENT_PREFIX = "AI-genererad kommentar:";
 const MANAGED_HOOK_MARKER = "# exor-ado-auto-review managed hook";
 const MANAGED_AGENT_GUIDE_START = "<!-- exor-ado-onprem-mcp setup start -->";
 const MANAGED_AGENT_GUIDE_END = "<!-- exor-ado-onprem-mcp setup end -->";
-const SERVER_NAME = "azure-devops-onprem";
+const SERVER_NAME = "exor-devops-onprem";
 
 type CommentAuthorResponse = {
   id?: string;
@@ -1791,10 +1791,9 @@ function resolvePluginRoot() {
 function includesKnownPluginMarker(value: string) {
   const normalized = value.toLowerCase();
   return [
-    "azure-devops-onprem-mcp",
     "exor-devops-onprem-mcp",
     "devops-onprem-mcp",
-    "azure-devops-onprem",
+    "exor-devops-onprem",
     "ado-onprem",
   ].some((marker) => normalized.includes(marker));
 }
@@ -1821,6 +1820,16 @@ function getClientConfigTargets() {
     { clientName: "claude", filePath: path.join(homeDir, ".claude", "mcp-config.json") },
     { clientName: "cursor", filePath: path.join(homeDir, ".cursor", "mcp-config.json") },
   ];
+}
+
+function getSetupUserConfigTargets() {
+  return getClientConfigTargets().filter((target) => {
+    if (target.clientName === "copilot") {
+      return true;
+    }
+
+    return existsSync(path.dirname(target.filePath));
+  });
 }
 
 function getServerEntries(config: LocalConfigFile): Array<{ serverName: string; entry: LocalConfigServerEntry }> {
@@ -2054,6 +2063,37 @@ function buildRepoServerEntry(serverName: string, pluginRoot: string, options: S
   };
 }
 
+function buildSetupUserServerEnv(options: SetupCommandOptions) {
+  const env = buildSetupServerEnv(options);
+
+  if (options.authHeader?.trim()) {
+    env.ADO_AUTH_HEADER = options.authHeader.trim();
+  } else if (options.pat?.trim()) {
+    env.ADO_PAT = options.pat.trim();
+  } else if (options.basicUsername?.trim()) {
+    env.ADO_BASIC_USERNAME = options.basicUsername.trim();
+    if (typeof options.basicPassword === "string") {
+      env.ADO_BASIC_PASSWORD = options.basicPassword;
+    }
+  }
+
+  return env;
+}
+
+function buildUserServerEntry(serverName: string, pluginRoot: string, options: SetupCommandOptions): LocalConfigServerEntry {
+  const entryCommand = buildSetupEntryCommand(pluginRoot);
+  return {
+    type: "stdio",
+    command: entryCommand.command,
+    args: entryCommand.args,
+    env: buildSetupUserServerEnv(options),
+  };
+}
+
+function resolveServerContainerProperty(config: Record<string, unknown>) {
+  return isPlainObject(config.servers) || !isPlainObject(config.mcpServers) ? "servers" : "mcpServers";
+}
+
 function getManagedAgentGuideText(serverName: string) {
   return [
     MANAGED_AGENT_GUIDE_START,
@@ -2064,6 +2104,10 @@ function getManagedAgentGuideText(serverName: string) {
     "Om `/devops`-skillen finns tillgänglig ska du använda den för Azure DevOps-uppgifter.",
     "",
     "När du behöver läsa eller kommentera work items, buggar, pull requests, repositories eller builds i Azure DevOps ska du i första hand använda den konfigurerade MCP-servern i stället för rå PowerShell eller direkta REST-anrop.",
+    "",
+    "När användaren ber om PR-kodgranskning med publicering ska du alltid posta exakt en sammanfattande PR-kommentar via MCP-verktyget `ado_add_pull_request_comment`, om inte användaren uttryckligen ber om endast analys utan kommentar.",
+    "",
+    "Använd inte andra verktyg för PR-kommentarer när MCP-verktyget finns tillgängligt.",
     "",
     "Använd bara PowerShell eller manuella HTTP-anrop om MCP-servern saknar stöd för operationen eller om servern inte är tillgänglig.",
     MANAGED_AGENT_GUIDE_END,
@@ -2368,14 +2412,14 @@ async function resolveSetupOptions(parsedArgs: Map<string, string>, pluginRoot: 
     basicPassword: parsedArgs.get("ado-basic-password") ?? process.env.ADO_BASIC_PASSWORD ?? existingEnv.ADO_BASIC_PASSWORD ?? undefined,
     authHeader:
       parsedArgs.get("ado-auth-header")?.trim() || process.env.ADO_AUTH_HEADER?.trim() || existingEnv.ADO_AUTH_HEADER?.trim() || undefined,
-    writeUserConfig: parseBooleanFlag(parsedArgs.get("write-user-config"), false),
+    writeUserConfig: parseBooleanFlag(parsedArgs.get("write-user-config"), true),
   };
 }
 
 async function writeSetupRepoConfig(pluginRoot: string, options: SetupCommandOptions) {
   const filePath = path.join(options.repoRoot, ".mcp.json");
   const config = await readOptionalJsonObject(filePath);
-  const targetProperty = isPlainObject(config.servers) || !isPlainObject(config.mcpServers) ? "servers" : "mcpServers";
+  const targetProperty = resolveServerContainerProperty(config);
   const existingServers = normalizeJsonObject(config[targetProperty]);
   const nextConfig = {
     ...config,
@@ -2394,17 +2438,21 @@ async function writeSetupUserConfigs(pluginRoot: string, options: SetupCommandOp
   const results: Array<{ clientName: string; filePath: string }> = [];
   const pluginSettingsKey = SERVER_NAME;
 
-  for (const target of getClientConfigTargets()) {
+  for (const target of getSetupUserConfigTargets()) {
     const directoryPath = path.dirname(target.filePath);
-    if (!existsSync(directoryPath)) {
-      continue;
-    }
+    await mkdir(directoryPath, { recursive: true });
 
     const config = await readOptionalJsonObject(target.filePath);
+    const targetProperty = resolveServerContainerProperty(config);
+    const existingServers = normalizeJsonObject(config[targetProperty]);
     const pluginSettings = normalizeJsonObject(config.pluginSettings);
     const currentSettings = normalizeJsonObject(pluginSettings[pluginSettingsKey]);
     const nextConfig = {
       ...config,
+      [targetProperty]: {
+        ...existingServers,
+        [options.serverName]: buildUserServerEntry(options.serverName, pluginRoot, options),
+      },
       pluginSettings: {
         ...pluginSettings,
         [pluginSettingsKey]: {
@@ -2583,6 +2631,8 @@ function buildPullRequestReviewPrompt(params: {
     "Fokusera på buggar, logiska fel, säkerhetsrisker, ohanterade exceptions, brister i validering och onödig eller misstänkt kod.",
     "Väg också in relaterade work items: om ändringen verkar lösa syftet i ärendet, om något viktigt saknas, eller om implementationen verkar gå emot kravet.",
     "Undvik stilkommentarer om de inte påverkar korrekthet tydligt.",
+    "Formatera svaret som markdown anpassad för en pull request-kommentar.",
+    "Använd korta rubriker och punktlistor när det gör innehållet lättare att skumma.",
     "Skriv bara själva granskningsinnehållet utan prefixet 'AI-genererad kommentar:' och utan titeln.",
     "",
     `Projekt: ${params.project}`,

@@ -1,5 +1,5 @@
 {
-  "name": "azure-devops-onprem-mcp",
+  "name": "exor-devops-onprem-mcp",
   "version": "0.1.0",
   "private": false,
   "description": "MCP server for Azure DevOps Server on-prem",

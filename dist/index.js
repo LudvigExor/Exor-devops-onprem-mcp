@@ -16263,7 +16263,7 @@ var AI_COMMENT_PREFIX = "AI-genererad kommentar:";
 var MANAGED_HOOK_MARKER = "# exor-ado-auto-review managed hook";
 var MANAGED_AGENT_GUIDE_START = "<!-- exor-ado-onprem-mcp setup start -->";
 var MANAGED_AGENT_GUIDE_END = "<!-- exor-ado-onprem-mcp setup end -->";
-var SERVER_NAME = "azure-devops-onprem";
+var SERVER_NAME = "exor-devops-onprem";
 var tools = [
   {
     name: "ado_connection_info",
@@ -17495,10 +17495,9 @@ function resolvePluginRoot() {
 function includesKnownPluginMarker(value) {
   const normalized = value.toLowerCase();
   return [
-    "azure-devops-onprem-mcp",
     "exor-devops-onprem-mcp",
     "devops-onprem-mcp",
-    "azure-devops-onprem",
+    "exor-devops-onprem",
     "ado-onprem"
   ].some((marker) => normalized.includes(marker));
 }
@@ -17522,6 +17521,14 @@ function getClientConfigTargets() {
     { clientName: "claude", filePath: path.join(homeDir, ".claude", "mcp-config.json") },
     { clientName: "cursor", filePath: path.join(homeDir, ".cursor", "mcp-config.json") }
   ];
+}
+function getSetupUserConfigTargets() {
+  return getClientConfigTargets().filter((target) => {
+    if (target.clientName === "copilot") {
+      return true;
+    }
+    return existsSync(path.dirname(target.filePath));
+  });
 }
 function getServerEntries(config2) {
   const entries = Object.entries(config2.mcpServers ?? config2.servers ?? {});
@@ -17706,6 +17713,32 @@ function buildRepoServerEntry(serverName, pluginRoot, options) {
     env: buildSetupServerEnv(options)
   };
 }
+function buildSetupUserServerEnv(options) {
+  const env = buildSetupServerEnv(options);
+  if (options.authHeader?.trim()) {
+    env.ADO_AUTH_HEADER = options.authHeader.trim();
+  } else if (options.pat?.trim()) {
+    env.ADO_PAT = options.pat.trim();
+  } else if (options.basicUsername?.trim()) {
+    env.ADO_BASIC_USERNAME = options.basicUsername.trim();
+    if (typeof options.basicPassword === "string") {
+      env.ADO_BASIC_PASSWORD = options.basicPassword;
+    }
+  }
+  return env;
+}
+function buildUserServerEntry(serverName, pluginRoot, options) {
+  const entryCommand = buildSetupEntryCommand(pluginRoot);
+  return {
+    type: "stdio",
+    command: entryCommand.command,
+    args: entryCommand.args,
+    env: buildSetupUserServerEnv(options)
+  };
+}
+function resolveServerContainerProperty(config2) {
+  return isPlainObject3(config2.servers) || !isPlainObject3(config2.mcpServers) ? "servers" : "mcpServers";
+}
 function getManagedAgentGuideText(serverName) {
   return [
     MANAGED_AGENT_GUIDE_START,
@@ -17716,6 +17749,10 @@ function getManagedAgentGuideText(serverName) {
     "Om `/devops`-skillen finns tillg\xE4nglig ska du anv\xE4nda den f\xF6r Azure DevOps-uppgifter.",
     "",
     "N\xE4r du beh\xF6ver l\xE4sa eller kommentera work items, buggar, pull requests, repositories eller builds i Azure DevOps ska du i f\xF6rsta hand anv\xE4nda den konfigurerade MCP-servern i st\xE4llet f\xF6r r\xE5 PowerShell eller direkta REST-anrop.",
+    "",
+    "N\xE4r anv\xE4ndaren ber om PR-kodgranskning med publicering ska du alltid posta exakt en sammanfattande PR-kommentar via MCP-verktyget `ado_add_pull_request_comment`, om inte anv\xE4ndaren uttryckligen ber om endast analys utan kommentar.",
+    "",
+    "Anv\xE4nd inte andra verktyg f\xF6r PR-kommentarer n\xE4r MCP-verktyget finns tillg\xE4ngligt.",
     "",
     "Anv\xE4nd bara PowerShell eller manuella HTTP-anrop om MCP-servern saknar st\xF6d f\xF6r operationen eller om servern inte \xE4r tillg\xE4nglig.",
     MANAGED_AGENT_GUIDE_END,
@@ -17958,13 +17995,13 @@ async function resolveSetupOptions(parsedArgs, pluginRoot, repoRoot) {
     basicUsername: parsedArgs.get("ado-basic-username")?.trim() || process.env.ADO_BASIC_USERNAME?.trim() || existingEnv.ADO_BASIC_USERNAME?.trim() || void 0,
     basicPassword: parsedArgs.get("ado-basic-password") ?? process.env.ADO_BASIC_PASSWORD ?? existingEnv.ADO_BASIC_PASSWORD ?? void 0,
     authHeader: parsedArgs.get("ado-auth-header")?.trim() || process.env.ADO_AUTH_HEADER?.trim() || existingEnv.ADO_AUTH_HEADER?.trim() || void 0,
-    writeUserConfig: parseBooleanFlag(parsedArgs.get("write-user-config"), false)
+    writeUserConfig: parseBooleanFlag(parsedArgs.get("write-user-config"), true)
   };
 }
 async function writeSetupRepoConfig(pluginRoot, options) {
   const filePath = path.join(options.repoRoot, ".mcp.json");
   const config2 = await readOptionalJsonObject(filePath);
-  const targetProperty = isPlainObject3(config2.servers) || !isPlainObject3(config2.mcpServers) ? "servers" : "mcpServers";
+  const targetProperty = resolveServerContainerProperty(config2);
   const existingServers = normalizeJsonObject(config2[targetProperty]);
   const nextConfig = {
     ...config2,
@@ -17980,16 +18017,20 @@ async function writeSetupRepoConfig(pluginRoot, options) {
 async function writeSetupUserConfigs(pluginRoot, options) {
   const results = [];
   const pluginSettingsKey = SERVER_NAME;
-  for (const target of getClientConfigTargets()) {
+  for (const target of getSetupUserConfigTargets()) {
     const directoryPath = path.dirname(target.filePath);
-    if (!existsSync(directoryPath)) {
-      continue;
-    }
+    await mkdir(directoryPath, { recursive: true });
     const config2 = await readOptionalJsonObject(target.filePath);
+    const targetProperty = resolveServerContainerProperty(config2);
+    const existingServers = normalizeJsonObject(config2[targetProperty]);
     const pluginSettings = normalizeJsonObject(config2.pluginSettings);
     const currentSettings = normalizeJsonObject(pluginSettings[pluginSettingsKey]);
     const nextConfig = {
       ...config2,
+      [targetProperty]: {
+        ...existingServers,
+        [options.serverName]: buildUserServerEntry(options.serverName, pluginRoot, options)
+      },
       pluginSettings: {
         ...pluginSettings,
         [pluginSettingsKey]: {
@@ -18102,6 +18143,8 @@ ${patch}`;
     "Fokusera p\xE5 buggar, logiska fel, s\xE4kerhetsrisker, ohanterade exceptions, brister i validering och on\xF6dig eller misst\xE4nkt kod.",
     "V\xE4g ocks\xE5 in relaterade work items: om \xE4ndringen verkar l\xF6sa syftet i \xE4rendet, om n\xE5got viktigt saknas, eller om implementationen verkar g\xE5 emot kravet.",
     "Undvik stilkommentarer om de inte p\xE5verkar korrekthet tydligt.",
+    "Formatera svaret som markdown anpassad f\xF6r en pull request-kommentar.",
+    "Anv\xE4nd korta rubriker och punktlistor n\xE4r det g\xF6r inneh\xE5llet l\xE4ttare att skumma.",
     "Skriv bara sj\xE4lva granskningsinneh\xE5llet utan prefixet 'AI-genererad kommentar:' och utan titeln.",
     "",
     `Projekt: ${params.project}`,
