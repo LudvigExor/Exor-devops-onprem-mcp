@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "Marketplace for Exor's Azure DevOps Server / TFS on-prem Copilot CLI plugin",
-    "version": "0.1.0"
+    "version": "0.2.1"
   },
   "plugins": [
     {
       "name": "exor-devops-onprem",
       "description": "Azure DevOps Server / TFS on-prem skill bundle for Copilot CLI",
-      "version": "0.1.0",
+      "version": "0.2.1",
       "repository": "https://github.com/LudvigExor/Exor-devops-onprem-mcp",
       "homepage": "https://github.com/LudvigExor/Exor-devops-onprem-mcp",
       "category": "devops",
