@@ -15660,11 +15660,19 @@ function getMatchingServerEntry(config2, pluginRoot) {
   }
   return void 0;
 }
+var UNEXPANDED_ENV_TEMPLATE_PATTERN = /^\$\{[^}]+\}$/;
+function isUnexpandedEnvTemplate(value) {
+  return UNEXPANDED_ENV_TEMPLATE_PATTERN.test(value.trim());
+}
 function normalizeNonEmptyStringRecord(values) {
   const normalized = {};
   for (const [key, value] of Object.entries(values)) {
-    if (typeof value === "string" && value.trim().length > 0) {
-      normalized[key] = value.trim();
+    if (typeof value !== "string") {
+      continue;
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 0 && !isUnexpandedEnvTemplate(trimmed)) {
+      normalized[key] = trimmed;
     }
   }
   return normalized;
@@ -15676,8 +15684,12 @@ function mergeStringRecords(...records) {
       continue;
     }
     for (const [key, value] of Object.entries(record2)) {
-      if (typeof value === "string" && value.trim().length > 0) {
-        result[key] = value.trim();
+      if (typeof value !== "string") {
+        continue;
+      }
+      const trimmed = value.trim();
+      if (trimmed.length > 0 && !isUnexpandedEnvTemplate(trimmed)) {
+        result[key] = trimmed;
       }
     }
   }
@@ -15870,19 +15882,20 @@ function resolveAuth(config2) {
   };
 }
 function readConfigFromValues(values) {
-  const auth = resolveAuth(values);
-  const baseUrl = values.ADO_BASE_URL?.trim();
+  const cleanedValues = normalizeNonEmptyStringRecord(values);
+  const auth = resolveAuth(cleanedValues);
+  const baseUrl = cleanedValues.ADO_BASE_URL?.trim();
   if (!baseUrl) {
     throw new Error("ADO_BASE_URL saknas. Ange collection-URL till Azure DevOps Server.");
   }
-  const apiVersion = values.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
-  const timeoutStr = values.ADO_REQUEST_TIMEOUT_MS?.trim();
+  const apiVersion = cleanedValues.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
+  const timeoutStr = cleanedValues.ADO_REQUEST_TIMEOUT_MS?.trim();
   const requestTimeoutMs = timeoutStr ? Number(timeoutStr) : DEFAULT_REQUEST_TIMEOUT_MS;
   return {
     baseUrl: normalizeBaseUrl(baseUrl),
     apiVersion,
-    commentsApiVersion: values.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
-    defaultProject: values.ADO_DEFAULT_PROJECT?.trim() || void 0,
+    commentsApiVersion: cleanedValues.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
+    defaultProject: cleanedValues.ADO_DEFAULT_PROJECT?.trim() || void 0,
     authHeader: auth.authHeader,
     authMode: auth.authMode,
     useDefaultCredentials: auth.authMode === "windows",

@@ -126,11 +126,22 @@ export function getMatchingServerEntry(config: LocalConfigFile, pluginRoot: stri
   return undefined;
 }
 
+const UNEXPANDED_ENV_TEMPLATE_PATTERN = /^\$\{[^}]+\}$/;
+
+export function isUnexpandedEnvTemplate(value: string): boolean {
+  return UNEXPANDED_ENV_TEMPLATE_PATTERN.test(value.trim());
+}
+
 export function normalizeNonEmptyStringRecord(values: Record<string, string | undefined>): Record<string, string> {
   const normalized: Record<string, string> = {};
   for (const [key, value] of Object.entries(values)) {
-    if (typeof value === "string" && value.trim().length > 0) {
-      normalized[key] = value.trim();
+    if (typeof value !== "string") {
+      continue;
+    }
+
+    const trimmed = value.trim();
+    if (trimmed.length > 0 && !isUnexpandedEnvTemplate(trimmed)) {
+      normalized[key] = trimmed;
     }
   }
   return normalized;
@@ -144,8 +155,13 @@ export function mergeStringRecords(...records: Array<Record<string, string> | un
     }
 
     for (const [key, value] of Object.entries(record)) {
-      if (typeof value === "string" && value.trim().length > 0) {
-        result[key] = value.trim();
+      if (typeof value !== "string") {
+        continue;
+      }
+
+      const trimmed = value.trim();
+      if (trimmed.length > 0 && !isUnexpandedEnvTemplate(trimmed)) {
+        result[key] = trimmed;
       }
     }
   }
@@ -410,22 +426,23 @@ export function resolveAuth(config: NodeJS.ProcessEnv): Pick<ServerConfig, "auth
 }
 
 export function readConfigFromValues(values: Record<string, string | undefined>): ServerConfig {
-  const auth = resolveAuth(values);
-  const baseUrl = values.ADO_BASE_URL?.trim();
+  const cleanedValues = normalizeNonEmptyStringRecord(values);
+  const auth = resolveAuth(cleanedValues);
+  const baseUrl = cleanedValues.ADO_BASE_URL?.trim();
 
   if (!baseUrl) {
     throw new Error("ADO_BASE_URL saknas. Ange collection-URL till Azure DevOps Server.");
   }
 
-  const apiVersion = values.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
-  const timeoutStr = values.ADO_REQUEST_TIMEOUT_MS?.trim();
+  const apiVersion = cleanedValues.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
+  const timeoutStr = cleanedValues.ADO_REQUEST_TIMEOUT_MS?.trim();
   const requestTimeoutMs = timeoutStr ? Number(timeoutStr) : DEFAULT_REQUEST_TIMEOUT_MS;
 
   return {
     baseUrl: normalizeBaseUrl(baseUrl),
     apiVersion,
-    commentsApiVersion: values.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
-    defaultProject: values.ADO_DEFAULT_PROJECT?.trim() || undefined,
+    commentsApiVersion: cleanedValues.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
+    defaultProject: cleanedValues.ADO_DEFAULT_PROJECT?.trim() || undefined,
     authHeader: auth.authHeader,
     authMode: auth.authMode,
     useDefaultCredentials: auth.authMode === "windows",
