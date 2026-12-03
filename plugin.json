@@ -1,7 +1,7 @@
 {
   "name": "exor-devops-onprem",
   "description": "Azure DevOps Server / TFS on-prem skill bundle for Copilot CLI",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "Exor"
   },
@@ -36,7 +36,8 @@
         "ADO_PAT": "${ADO_PAT:-}",
         "ADO_BASIC_USERNAME": "${ADO_BASIC_USERNAME:-}",
         "ADO_BASIC_PASSWORD": "${ADO_BASIC_PASSWORD:-}",
-        "ADO_AUTH_HEADER": "${ADO_AUTH_HEADER:-}"
+        "ADO_AUTH_HEADER": "${ADO_AUTH_HEADER:-}",
+        "ADO_REQUEST_TIMEOUT_MS": "${ADO_REQUEST_TIMEOUT_MS:-45000}"
       },
       "tools": [
         "*"

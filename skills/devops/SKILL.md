@@ -1,6 +1,6 @@
 ---
 name: devops
-description: Use this for Azure DevOps Server / TFS on-prem tasks such as reviewing pull requests, reviewing code from work items, or writing implementation plans and review comments via the configured Azure DevOps MCP server.
+description: Use this for Azure DevOps Server / TFS on-prem tasks such as reviewing pull requests, reviewing code from work items, inspecting test plans and test outcomes, or writing implementation plans and review comments via the configured Azure DevOps MCP server.
 ---
 
 Använd `/devops` som en tydlig trigger för Azure DevOps Server / TFS on-prem-uppgifter.
@@ -21,11 +21,13 @@ Använd då helst dessa alternativ:
 2. `Granska och ta fram implementation plan för work item`
 3. `Felsök en bugg`
 4. `Läsa builds/commits/repoinformation`
+5. `Kontrollera testplaner, testfall och testutfall`
 
 Exempel:
 
 - `/devops kodgranska min senaste PR`
 - `/devops granska work item 35605 och skriv en implementation plan`
+- `/devops kolla vilka tester i testplanen för Sprint 60 som inte är passed`
 
 ## Obligatoriskt vid PR-kodgranskning
 

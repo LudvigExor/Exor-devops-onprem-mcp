@@ -1,12 +1,13 @@
 {
   "name": "exor-devops-onprem-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "description": "MCP server for Azure DevOps Server on-prem",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
     "build": "npm run typecheck && esbuild src/index.ts --bundle --platform=node --format=esm --packages=bundle --outfile=dist/index.js",
     "start": "tsx src/index.ts",
     "start:prod": "node dist/index.js",
@@ -22,6 +23,7 @@
     "@types/node": "^24.9.1",
     "esbuild": "^0.28.0",
     "tsx": "^4.20.6",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.5"
   }
 }

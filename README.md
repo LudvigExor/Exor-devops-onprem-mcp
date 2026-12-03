@@ -6,10 +6,13 @@ MCP-server för **Azure DevOps Server / TFS on-prem**.
 
 Servern gör det möjligt för Copilot/AI-agenter att:
 
-- läsa work items, repositories, pull requests, commits, diffar och builds
-- posta kommentarer i work items
+- läsa work items, repositories, pull requests, commits, diffar, källkodsfiler, builds samt testplaner, testsviter, testfall och testutfall (outcomes)
+- posta kommentarer i work items samt svara i PR-trådar
 - posta kodgranskning som kommentar i pull requests
 - hitta associerad kod från ett work item och posta kodgranskningen i work itemet
+- söka work items och granska ändringshistorik
+- felsöka misslyckade CI-byggen med felloggar och tidslinjer
+- inspektera testplaner och snabbt hitta testfall/test points som inte är `Passed` samt se teststeg och testkörningsresultat
 
 Servern får **inte**:
 
@@ -32,6 +35,7 @@ Klona repo:t och kör:
 
 ```powershell
 npm install
+npm test
 npm run build
 ```
 
@@ -163,6 +167,7 @@ Servern läser sin anslutning från miljövariabler:
 - `ADO_BASIC_USERNAME`
 - `ADO_BASIC_PASSWORD`
 - `ADO_AUTH_HEADER`
+- `ADO_REQUEST_TIMEOUT_MS` (valfri, standard 45000 ms)
 
 Vanligt minimum är:
 
@@ -193,9 +198,25 @@ Exempel:
 - `Granska associerad kod för work item 35605 och posta resultatet som kommentar i work itemet`
 - `Hitta completed PR:er kopplade till work item 35605 och skriv en kodgranskning i ärendet`
 
-## Identitet för kommentarer
+## Kommentarer och granskning: identitet
 
 Kommentarer skapas som den autentiserade identiteten:
 
 - med `ADO_USE_DEFAULT_CREDENTIALS=true` blir det Windows-användaren som kör processen
 - med PAT/basic auth blir det kontot bakom autentiseringen
+
+## Testplaner, tester och outcomes
+
+Servern har skrivskyddade verktyg för att inspektera testplaner via Azure DevOps Test Plan API (`_apis/testplan/...` samt `_apis/test/Runs/.../Results` för körningsdetaljer):
+
+- `ado_list_test_plans` – listar testplaner i projektet (kan filtreras på aktiva planer eller ägare)
+- `ado_list_test_suites` – listar testsviter i en testplan som trädstruktur eller platt lista
+- `ado_list_test_points` – listar test points och deras `outcome` (`passed`, `failed`, `blocked`, `notApplicable`, `unspecified` m.fl.) för en suite eller hela testplanen, med summering per outcome och filter som `onlyNotPassed: true`
+- `ado_list_test_cases` – listar testfall i en testsvit med parsade teststeg (`action` och `expectedResult`), prioritet och testtilldelningar
+- `ado_get_test_run_results` – hämtar detaljerade testresultat (`errorMessage`, `comment`, körningstid m.m.) från en testkörning (`lastTestRunId` / `lastResultId`)
+
+Exempel på frågor till agenten:
+
+- `Lista aktiva testplaner i projektet`
+- `Kolla vilka tester i testplan 4921 som inte är passed`
+- `Visa teststegen för testfallen i suite 4990 under plan 4921`

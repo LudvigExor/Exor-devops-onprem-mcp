@@ -10,7 +10,7 @@ Om skillen inte är tillgänglig ska du ändå följa samma regler nedan och fö
 
 Som agent ska du använda den här servern för:
 
-- läsning av work items, buggar, repositories, builds, pull requests, commits, diffar och kommentarer
+- läsning av work items, buggar, repositories, builds, pull requests, commits, diffar, kommentarer samt testplaner, testsviter, testfall och testutfall
 - skrivning av endast work item-kommentarer och pull request-kommentarer
 
 Du ska inte använda den för att ändra annan work item-data eller pull request-status.

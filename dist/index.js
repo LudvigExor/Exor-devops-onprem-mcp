@@ -3224,8 +3224,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path2) {
-      let input2 = path2;
+    function removeDotSegments(path4) {
+      let input2 = path4;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3477,8 +3477,8 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const [path2, query] = wsComponent.resourceName.split("?");
-        wsComponent.path = path2 && path2 !== "/" ? path2 : void 0;
+        const [path4, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
         wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
@@ -7124,10 +7124,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path2) {
-  if (!path2)
+function getElementAtPath(obj, path4) {
+  if (!path4)
     return obj;
-  return path2.reduce((acc, key) => acc?.[key], obj);
+  return path4.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -7536,11 +7536,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path2, issues) {
+function prefixIssues(path4, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path2);
+    iss.path.unshift(path4);
     return iss;
   });
 }
@@ -7687,16 +7687,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path2 = []) => {
+  const processError = (error3, path4 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else {
-        const fullpath = [...path2, ...issue2.path];
+        const fullpath = [...path4, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -15444,6 +15444,856 @@ var StdioServerTransport = class {
   }
 };
 
+// src/cli/autoReview.ts
+import { execFile as execFile3 } from "node:child_process";
+import { existsSync as existsSync3 } from "node:fs";
+import { chmod, mkdir as mkdir2, readFile as readFile3, rm, writeFile as writeFile2 } from "node:fs/promises";
+import os2 from "node:os";
+import path3 from "node:path";
+import { promisify as promisify3 } from "node:util";
+
+// src/client/adoClient.ts
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+// src/config/index.ts
+import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// src/utils/text.ts
+function normalizeBaseUrl(value) {
+  return value.trim().replace(/\/+$/, "");
+}
+function encodePathSegment(value) {
+  return encodeURIComponent(value.trim());
+}
+function toTextResult(value) {
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(value, null, 2)
+      }
+    ]
+  };
+}
+function toErrorResult(message) {
+  return {
+    isError: true,
+    content: [
+      {
+        type: "text",
+        text: message
+      }
+    ]
+  };
+}
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function truncate(value, maxLength = 800) {
+  if (value.length <= maxLength) {
+    return value;
+  }
+  return `${value.slice(0, maxLength)}...`;
+}
+function truncateLines(value, maxLines, maxChars = 3e4) {
+  const normalized = value.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  if (lines.length > maxLines) {
+    return {
+      text: `${lines.slice(0, maxLines).join("\n")}
+... [diff truncated after ${maxLines} lines]`,
+      truncated: true
+    };
+  }
+  if (normalized.length > maxChars) {
+    return {
+      text: `${normalized.slice(0, maxChars)}
+... [diff truncated after ${maxChars} characters]`,
+      truncated: true
+    };
+  }
+  return {
+    text: normalized,
+    truncated: false
+  };
+}
+function asString(value) {
+  if (typeof value !== "string") {
+    return void 0;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
+function asNumber(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : void 0;
+  }
+  return void 0;
+}
+function asNumberArray(value) {
+  if (!Array.isArray(value)) {
+    return void 0;
+  }
+  const numbers = value.map(asNumber).filter((item) => typeof item === "number");
+  return numbers.length > 0 ? numbers : void 0;
+}
+function asStringArray(value) {
+  if (!Array.isArray(value)) {
+    return void 0;
+  }
+  const strings = value.map(asString).filter((item) => typeof item === "string");
+  return strings.length > 0 ? strings : void 0;
+}
+function jsonStringify(value) {
+  return JSON.stringify(value, null, 2);
+}
+function isPlainObject3(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function normalizeJsonObject(value) {
+  return isPlainObject3(value) ? value : {};
+}
+function parseBooleanFlag(value, fallback) {
+  if (value === void 0) {
+    return fallback;
+  }
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "true" || normalized === "1" || normalized === "yes" || normalized === "y") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "0" || normalized === "no" || normalized === "n") {
+    return false;
+  }
+  return fallback;
+}
+
+// src/config/index.ts
+var DEFAULT_API_VERSION = "5.1";
+var DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS = 24e3;
+var MANAGED_HOOK_MARKER = "# exor-ado-auto-review managed hook";
+var MANAGED_AGENT_GUIDE_START = "<!-- exor-ado-onprem-mcp setup start -->";
+var MANAGED_AGENT_GUIDE_END = "<!-- exor-ado-onprem-mcp setup end -->";
+var SERVER_NAME = "exor-devops-onprem";
+var DEFAULT_REQUEST_TIMEOUT_MS = 45e3;
+function resolvePluginRoot() {
+  const currentFile = fileURLToPath(import.meta.url);
+  const currentDir = path.dirname(currentFile);
+  const projectRoot = path.resolve(currentDir, "..");
+  return projectRoot;
+}
+function includesKnownPluginMarker(value) {
+  const normalized = value.replace(/\\/g, "/").toLowerCase();
+  return normalized.includes("exor-devops-onprem") || normalized.includes("exor-devops-onprem-mcp") || normalized.includes("exor-ado-onprem");
+}
+function normalizePathForComparison(value) {
+  return path.resolve(value).replace(/\\/g, "/").toLowerCase();
+}
+function getUserConfigCandidates() {
+  const homeDir = os.homedir();
+  return [
+    path.join(homeDir, ".copilot", "mcp-config.json"),
+    path.join(homeDir, ".claude", "mcp-config.json"),
+    path.join(homeDir, ".codex", "mcp-config.json"),
+    path.join(homeDir, ".cursor", "mcp.json")
+  ];
+}
+function getSetupUserConfigTargets() {
+  const homeDir = os.homedir();
+  return [
+    path.join(homeDir, ".copilot", "mcp-config.json"),
+    path.join(homeDir, ".claude", "mcp-config.json"),
+    path.join(homeDir, ".codex", "mcp-config.json"),
+    path.join(homeDir, ".cursor", "mcp.json")
+  ];
+}
+function getServerEntries(config2) {
+  const serverContainers = [config2.mcpServers, config2.servers];
+  const entries = [];
+  for (const container of serverContainers) {
+    if (!container || typeof container !== "object") {
+      continue;
+    }
+    for (const [serverName, entry] of Object.entries(container)) {
+      if (entry && typeof entry === "object") {
+        entries.push({ serverName, entry });
+      }
+    }
+  }
+  return entries;
+}
+function serverEntryMatchesPlugin(entry, pluginRoot) {
+  const normalizedPluginRoot = normalizePathForComparison(pluginRoot);
+  const normalizedDistTarget = normalizePathForComparison(path.join(pluginRoot, "dist", "index.js"));
+  const normalizedSourceTarget = normalizePathForComparison(path.join(pluginRoot, "src", "index.ts"));
+  const candidateStrings = [
+    entry.command,
+    ...entry.args ?? [],
+    ...Object.values(entry.env ?? {})
+  ].filter((value) => typeof value === "string");
+  return candidateStrings.some((value) => {
+    const normalized = normalizePathForComparison(value);
+    return normalized === normalizedPluginRoot || normalized === normalizedDistTarget || normalized === normalizedSourceTarget || includesKnownPluginMarker(value);
+  });
+}
+function readJsonFileSync(filePath) {
+  const content = readFileSync(filePath, "utf8");
+  return JSON.parse(content);
+}
+function getMatchingServerEntry(config2, pluginRoot) {
+  const entries = getServerEntries(config2);
+  const exactMatch = entries.find((candidate) => candidate.serverName === SERVER_NAME);
+  if (exactMatch) {
+    return exactMatch.entry;
+  }
+  const matchingEntry = entries.find((candidate) => serverEntryMatchesPlugin(candidate.entry, pluginRoot));
+  if (matchingEntry) {
+    return matchingEntry.entry;
+  }
+  return void 0;
+}
+function normalizeNonEmptyStringRecord(values) {
+  const normalized = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      normalized[key] = value.trim();
+    }
+  }
+  return normalized;
+}
+function mergeStringRecords(...records) {
+  const result = {};
+  for (const record2 of records) {
+    if (!record2) {
+      continue;
+    }
+    for (const [key, value] of Object.entries(record2)) {
+      if (typeof value === "string" && value.trim().length > 0) {
+        result[key] = value.trim();
+      }
+    }
+  }
+  return result;
+}
+function getWorkspaceConfigCandidatesSync(startDir) {
+  const candidates = [];
+  let currentDir = path.resolve(startDir);
+  while (true) {
+    candidates.push(path.join(currentDir, ".mcp.json"));
+    candidates.push(path.join(currentDir, ".github", "mcp.json"));
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) {
+      break;
+    }
+    currentDir = parentDir;
+  }
+  return candidates;
+}
+function readWorkspaceServerEnvSync(pluginRoot) {
+  const candidates = getWorkspaceConfigCandidatesSync(process.cwd());
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) {
+      continue;
+    }
+    try {
+      const parsed = readJsonFileSync(candidate);
+      const matchingEntry = getMatchingServerEntry(parsed, pluginRoot);
+      if (matchingEntry?.env) {
+        return normalizeNonEmptyStringRecord(matchingEntry.env);
+      }
+    } catch {
+    }
+  }
+  return {};
+}
+function readUserServerEnvSync(pluginRoot) {
+  const candidates = getUserConfigCandidates();
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) {
+      continue;
+    }
+    try {
+      const parsed = readJsonFileSync(candidate);
+      const matchingEntry = getMatchingServerEntry(parsed, pluginRoot);
+      if (matchingEntry?.env) {
+        return normalizeNonEmptyStringRecord(matchingEntry.env);
+      }
+    } catch {
+    }
+  }
+  return {};
+}
+async function readJsonFile(filePath) {
+  const content = await readFile(filePath, "utf8");
+  return JSON.parse(content);
+}
+function getPluginSettingsEntry(config2) {
+  const candidates = [config2.pluginSettings, config2.plugins];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== "object") {
+      continue;
+    }
+    const exactMatch = candidate[SERVER_NAME];
+    if (exactMatch && typeof exactMatch === "object") {
+      return exactMatch;
+    }
+    const fuzzyMatch = Object.entries(candidate).find(([name]) => includesKnownPluginMarker(name));
+    if (fuzzyMatch?.[1] && typeof fuzzyMatch[1] === "object") {
+      return fuzzyMatch[1];
+    }
+  }
+  return void 0;
+}
+function normalizeStringRecord(values) {
+  return normalizeNonEmptyStringRecord(values);
+}
+async function readOptionalJsonObject(filePath) {
+  if (!existsSync(filePath)) {
+    return {};
+  }
+  try {
+    const parsed = await readJsonFile(filePath);
+    return normalizeJsonObject(parsed);
+  } catch {
+    return {};
+  }
+}
+function resolveServerContainerProperty(config2) {
+  if (config2.servers && typeof config2.servers === "object") {
+    return "servers";
+  }
+  return "mcpServers";
+}
+async function readLocalAutomationSettings(pluginRoot, repoRoot) {
+  const candidates = repoRoot ? [path.join(repoRoot, ".mcp.json"), path.join(repoRoot, ".github", "mcp.json"), ...getUserConfigCandidates()] : getUserConfigCandidates();
+  let foundEnv = {};
+  let automaticCodeReviewPR;
+  let automaticCodeReviewPRCommand;
+  let matchingConfigFilePath;
+  let serverName;
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) {
+      continue;
+    }
+    try {
+      const parsed = await readJsonFile(candidate);
+      const serverEntries = getServerEntries(parsed);
+      const exactMatch = serverEntries.find((entry) => entry.serverName === SERVER_NAME);
+      const matchedEntry = exactMatch ?? serverEntries.find((entry) => serverEntryMatchesPlugin(entry.entry, pluginRoot));
+      const pluginSettings = getPluginSettingsEntry(parsed);
+      if (matchedEntry) {
+        matchingConfigFilePath = candidate;
+        serverName = matchedEntry.serverName;
+        foundEnv = mergeStringRecords(foundEnv, matchedEntry.entry.env);
+        if (matchedEntry.entry.automaticCodeReviewPR !== void 0 && automaticCodeReviewPR === void 0) {
+          automaticCodeReviewPR = matchedEntry.entry.automaticCodeReviewPR;
+        }
+        if (matchedEntry.entry.automaticCodeReviewPRCommand && !automaticCodeReviewPRCommand) {
+          automaticCodeReviewPRCommand = matchedEntry.entry.automaticCodeReviewPRCommand;
+        }
+      }
+      if (pluginSettings) {
+        matchingConfigFilePath = matchingConfigFilePath ?? candidate;
+        if (pluginSettings.automaticCodeReviewPR !== void 0 && automaticCodeReviewPR === void 0) {
+          automaticCodeReviewPR = pluginSettings.automaticCodeReviewPR;
+        }
+        if (pluginSettings.automaticCodeReviewPRCommand && !automaticCodeReviewPRCommand) {
+          automaticCodeReviewPRCommand = pluginSettings.automaticCodeReviewPRCommand;
+        }
+      }
+    } catch {
+    }
+  }
+  const explicitEnvFlag = process.env.ADO_AUTOMATIC_CODE_REVIEW_PR;
+  if (explicitEnvFlag !== void 0) {
+    automaticCodeReviewPR = parseBooleanFlag(explicitEnvFlag, false);
+  }
+  const explicitEnvCommand = process.env.ADO_AUTOMATIC_CODE_REVIEW_PR_COMMAND;
+  if (explicitEnvCommand) {
+    automaticCodeReviewPRCommand = explicitEnvCommand;
+  }
+  if (automaticCodeReviewPR === void 0) {
+    return void 0;
+  }
+  return {
+    automaticCodeReviewPR,
+    automaticCodeReviewPRCommand,
+    configFilePath: matchingConfigFilePath,
+    serverName: serverName ?? SERVER_NAME,
+    env: mergeStringRecords(foundEnv, normalizeStringRecord(process.env))
+  };
+}
+function resolveAuth(config2) {
+  const useDefaultCredentials = config2.ADO_USE_DEFAULT_CREDENTIALS?.trim().toLowerCase();
+  if (useDefaultCredentials === "true" || useDefaultCredentials === "1" || useDefaultCredentials === "yes") {
+    return {
+      authMode: "windows"
+    };
+  }
+  const explicitHeader = config2.ADO_AUTH_HEADER?.trim();
+  if (explicitHeader) {
+    return {
+      authHeader: explicitHeader,
+      authMode: "header"
+    };
+  }
+  const pat = config2.ADO_PAT?.trim();
+  if (pat) {
+    return {
+      authHeader: `Basic ${Buffer.from(`:${pat}`).toString("base64")}`,
+      authMode: "pat"
+    };
+  }
+  const basicUsername = config2.ADO_BASIC_USERNAME?.trim();
+  const basicPassword = config2.ADO_BASIC_PASSWORD ?? "";
+  if (basicUsername) {
+    return {
+      authHeader: `Basic ${Buffer.from(`${basicUsername}:${basicPassword}`).toString("base64")}`,
+      authMode: "basic"
+    };
+  }
+  if (process.platform === "win32") {
+    return {
+      authMode: "windows"
+    };
+  }
+  return {
+    authMode: "anonymous"
+  };
+}
+function readConfigFromValues(values) {
+  const auth = resolveAuth(values);
+  const baseUrl = values.ADO_BASE_URL?.trim();
+  if (!baseUrl) {
+    throw new Error("ADO_BASE_URL saknas. Ange collection-URL till Azure DevOps Server.");
+  }
+  const apiVersion = values.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
+  const timeoutStr = values.ADO_REQUEST_TIMEOUT_MS?.trim();
+  const requestTimeoutMs = timeoutStr ? Number(timeoutStr) : DEFAULT_REQUEST_TIMEOUT_MS;
+  return {
+    baseUrl: normalizeBaseUrl(baseUrl),
+    apiVersion,
+    commentsApiVersion: values.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
+    defaultProject: values.ADO_DEFAULT_PROJECT?.trim() || void 0,
+    authHeader: auth.authHeader,
+    authMode: auth.authMode,
+    useDefaultCredentials: auth.authMode === "windows",
+    requestTimeoutMs: Number.isFinite(requestTimeoutMs) && requestTimeoutMs > 0 ? requestTimeoutMs : DEFAULT_REQUEST_TIMEOUT_MS
+  };
+}
+function readConfig() {
+  const pluginRoot = resolvePluginRoot();
+  const processEnv = normalizeStringRecord(
+    Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("ADO_")))
+  );
+  const workspaceEnv = readWorkspaceServerEnvSync(pluginRoot);
+  const userEnv = readUserServerEnvSync(pluginRoot);
+  return readConfigFromValues(mergeStringRecords(userEnv, workspaceEnv, processEnv));
+}
+function ensureProject(project, config2) {
+  const resolvedProject = project?.trim() || config2.defaultProject;
+  if (!resolvedProject) {
+    throw new Error("Projekt saknas. Ange project i tool-anropet eller s\xE4tt ADO_DEFAULT_PROJECT.");
+  }
+  return resolvedProject;
+}
+function buildUrl(config2, path4, query = {}) {
+  const normalizedPath = path4.startsWith("/") ? path4 : `/${path4}`;
+  const url = new URL(`${config2.baseUrl}${normalizedPath}`);
+  url.searchParams.set("api-version", config2.apiVersion);
+  for (const [key, value] of Object.entries(query)) {
+    if (value === void 0 || value === "") {
+      continue;
+    }
+    url.searchParams.set(key, String(value));
+  }
+  return url;
+}
+
+// src/client/adoClient.ts
+var execFileAsync = promisify(execFile);
+async function execPowerShellEncodedScript(encodedScript, env, timeoutMs) {
+  const shells = process.platform === "win32" ? ["pwsh", "powershell.exe"] : ["pwsh"];
+  let lastError;
+  for (const shell of shells) {
+    try {
+      const result = await execFileAsync(shell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedScript], {
+        env,
+        maxBuffer: 15 * 1024 * 1024,
+        timeout: timeoutMs
+      });
+      return {
+        shell,
+        ...result
+      };
+    } catch (error2) {
+      lastError = error2;
+      if (error2.code !== "ENOENT") {
+        throw error2;
+      }
+    }
+  }
+  throw lastError ?? new Error("Kunde inte starta PowerShell.");
+}
+async function powershellAdoRequest(config2, path4, init, query) {
+  const timeoutMs = config2.requestTimeoutMs ?? 45e3;
+  const url = buildUrl(config2, path4, query).toString();
+  const method = init?.method ?? "GET";
+  const body = typeof init?.body === "string" ? init.body : "";
+  const script = `
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$WarningPreference = 'SilentlyContinue'
+$headers = @{ Accept = 'application/json' }
+$params = @{
+  Uri = $env:REQUEST_URL
+  Method = $env:REQUEST_METHOD
+  UseDefaultCredentials = $true
+  Headers = $headers
+}
+if ($PSVersionTable.PSVersion.Major -ge 6) {
+  $params['AllowUnencryptedAuthentication'] = $true
+}
+if ($env:REQUEST_BODY) {
+  $params['ContentType'] = 'application/json'
+  $params['Body'] = $env:REQUEST_BODY
+}
+$response = Invoke-RestMethod @params
+if ($null -eq $response) {
+  [Console]::Out.Write('null')
+} else {
+  [Console]::Out.Write(($response | ConvertTo-Json -Depth 100 -Compress))
+}
+`;
+  const encodedScript = Buffer.from(script, "utf16le").toString("base64");
+  const { stdout, stderr } = await execPowerShellEncodedScript(
+    encodedScript,
+    {
+      ...process.env,
+      REQUEST_URL: url,
+      REQUEST_METHOD: method,
+      REQUEST_BODY: body
+    },
+    timeoutMs
+  );
+  if (stderr?.trim()) {
+    throw new Error(truncate(stderr.trim()));
+  }
+  try {
+    return JSON.parse(stdout);
+  } catch (error2) {
+    throw new Error(`Kunde inte tolka JSON-svar fr\xE5n PowerShell-anrop: ${truncate(stdout)} (${truncate(String(error2))})`);
+  }
+}
+async function adoRequest(config2, path4, init, query) {
+  if (config2.useDefaultCredentials) {
+    return powershellAdoRequest(config2, path4, init, query);
+  }
+  const timeoutMs = config2.requestTimeoutMs ?? 45e3;
+  const headers = new Headers(init?.headers);
+  headers.set("Accept", "application/json");
+  if (init?.body) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (config2.authHeader) {
+    headers.set("Authorization", config2.authHeader);
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(buildUrl(config2, path4, query), {
+      ...init,
+      headers,
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      const body = truncate(await response.text());
+      throw new Error(`Azure DevOps-anrop misslyckades (${response.status} ${response.statusText}): ${body}`);
+    }
+    return await response.json();
+  } catch (error2) {
+    if (error2.name === "AbortError") {
+      throw new Error(`Azure DevOps-anrop n\xE5dde timeout efter ${timeoutMs / 1e3}s`);
+    }
+    throw error2;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+// src/formatters/comment.ts
+var AI_COMMENT_PREFIX = "AI-genererad kommentar:";
+var DEFAULT_PR_REVIEW_TITLE = "Kodgranskning av AI";
+function normalizeAiCommentParts(title, text) {
+  let normalizedTitle = title.trim();
+  let normalizedText = text.trim();
+  if (normalizedTitle.startsWith(AI_COMMENT_PREFIX)) {
+    normalizedTitle = normalizedTitle.slice(AI_COMMENT_PREFIX.length).trim();
+  }
+  if (normalizedText.startsWith(AI_COMMENT_PREFIX)) {
+    normalizedText = normalizedText.slice(AI_COMMENT_PREFIX.length).trim();
+  }
+  return {
+    title: normalizedTitle,
+    text: normalizedText
+  };
+}
+function formatAiGeneratedPullRequestComment(title, text) {
+  const parts = normalizeAiCommentParts(title, text);
+  return `${AI_COMMENT_PREFIX}
+
+# ${parts.title}
+
+${parts.text}`.trim();
+}
+function formatAiGeneratedWorkItemComment(title, text) {
+  const parts = normalizeAiCommentParts(title, text);
+  return `<div><strong>${escapeHtml(AI_COMMENT_PREFIX)}</strong></div><br><div><strong>${escapeHtml(parts.title)}</strong></div><div>${escapeHtml(parts.text).replace(/\n/g, "<br>")}</div>`;
+}
+function mapComment(comment) {
+  return {
+    id: comment.id ?? comment.commentId,
+    version: comment.version,
+    text: comment.text,
+    isDeleted: comment.isDeleted ?? false,
+    createdDate: comment.createdDate,
+    modifiedDate: comment.modifiedDate,
+    createdBy: comment.createdBy?.displayName ?? comment.createdBy?.uniqueName,
+    modifiedBy: comment.modifiedBy?.displayName ?? comment.modifiedBy?.uniqueName
+  };
+}
+function commentStartsWithAiGeneratedPrefix(value) {
+  if (!value) {
+    return false;
+  }
+  const normalized = value.trimStart().replace(/<[^>]+>/g, "").replace(/^[*_`~#>\s-]+/, "").trimStart();
+  return normalized.startsWith(AI_COMMENT_PREFIX);
+}
+
+// src/services/prService.ts
+function mapPullRequest(pullRequest) {
+  return {
+    id: pullRequest.pullRequestId,
+    title: pullRequest.title,
+    description: pullRequest.description,
+    status: pullRequest.status,
+    isDraft: pullRequest.isDraft ?? false,
+    mergeStatus: pullRequest.mergeStatus,
+    creationDate: pullRequest.creationDate,
+    closedDate: pullRequest.closedDate,
+    sourceRefName: pullRequest.sourceRefName,
+    targetRefName: pullRequest.targetRefName,
+    createdBy: pullRequest.createdBy?.displayName ?? pullRequest.createdBy?.uniqueName,
+    repository: {
+      id: pullRequest.repository?.id,
+      name: pullRequest.repository?.name
+    },
+    lastMergeSourceCommitId: pullRequest.lastMergeSourceCommit?.commitId,
+    lastMergeTargetCommitId: pullRequest.lastMergeTargetCommit?.commitId,
+    lastMergeCommitId: pullRequest.lastMergeCommit?.commitId,
+    reviewers: (pullRequest.reviewers ?? []).map((reviewer) => ({
+      name: reviewer.displayName,
+      vote: reviewer.vote
+    })),
+    url: pullRequest.url
+  };
+}
+function mapPullRequestComment(comment) {
+  return {
+    id: comment.id,
+    parentCommentId: comment.parentCommentId,
+    content: comment.content,
+    publishedDate: comment.publishedDate,
+    lastUpdatedDate: comment.lastUpdatedDate,
+    isDeleted: comment.isDeleted ?? false,
+    author: comment.author?.displayName ?? comment.author?.uniqueName,
+    commentType: comment.commentType
+  };
+}
+function mapPullRequestThread(thread) {
+  return {
+    id: thread.id,
+    status: thread.status,
+    isDeleted: thread.isDeleted ?? false,
+    publishedDate: thread.publishedDate,
+    lastUpdatedDate: thread.lastUpdatedDate,
+    filePath: thread.threadContext?.filePath ?? null,
+    comments: (thread.comments ?? []).map(mapPullRequestComment)
+  };
+}
+function normalizeCommitId(commitId) {
+  const normalized = commitId?.trim().toLowerCase();
+  return normalized && normalized.length > 0 ? normalized : void 0;
+}
+function isGitCommitId(commitId) {
+  const normalized = normalizeCommitId(commitId);
+  return normalized ? /^[0-9a-f]{40}$/i.test(normalized) : false;
+}
+function collectPullRequestReviewCommitIds(pullRequest, commits) {
+  const commitIds = /* @__PURE__ */ new Set();
+  for (const commitId of [
+    pullRequest.lastMergeSourceCommit?.commitId,
+    pullRequest.lastMergeCommit?.commitId,
+    ...commits.map((commit) => commit.commitId)
+  ]) {
+    if (!isGitCommitId(commitId)) {
+      continue;
+    }
+    commitIds.add(normalizeCommitId(commitId));
+  }
+  return [...commitIds].sort();
+}
+function getPullRequestDeduplicationKeys(pullRequest, reviewCommitIds) {
+  const keys = [];
+  const sourceCommitId = normalizeCommitId(pullRequest.lastMergeSourceCommit?.commitId);
+  const mergeCommitId = normalizeCommitId(pullRequest.lastMergeCommit?.commitId);
+  if (isGitCommitId(sourceCommitId)) {
+    keys.push(`source:${sourceCommitId}`);
+  }
+  if (reviewCommitIds.length > 0) {
+    keys.push(`commits:${reviewCommitIds.join(",")}`);
+  }
+  if (isGitCommitId(mergeCommitId)) {
+    keys.push(`merge:${mergeCommitId}`);
+  }
+  return keys;
+}
+function getPullRequestSortTimestamp(pullRequest) {
+  const timestamps = [pullRequest.closedDate, pullRequest.creationDate].map((value) => value ? Date.parse(value) : Number.NaN).filter(Number.isFinite);
+  return timestamps.length > 0 ? Math.max(...timestamps) : 0;
+}
+async function getPullRequest(config2, project, repository, pullRequestId) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}`
+  );
+}
+async function listPullRequests(config2, project, repository, options = {}) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests`,
+    void 0,
+    {
+      "searchCriteria.status": options.status ?? "active",
+      "searchCriteria.sourceRefName": options.sourceRefName,
+      "$top": options.top ?? 25
+    }
+  );
+  return Array.isArray(response) ? response : response.value ?? [];
+}
+async function listPullRequestCommits(config2, project, repository, pullRequestId, top = 100) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/commits`,
+    void 0,
+    {
+      "$top": top
+    }
+  );
+  return Array.isArray(response) ? response : response.value ?? [];
+}
+async function listPullRequestThreads(config2, project, repository, pullRequestId) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads`
+  );
+  return Array.isArray(response) ? response : response.value ?? [];
+}
+async function assertPullRequestCommentIsAiGenerated(config2, project, repository, pullRequestId, threadId, commentId) {
+  const threads = await listPullRequestThreads(config2, project, repository, pullRequestId);
+  const thread = threads.find((entry) => entry.id === threadId);
+  const comment = thread?.comments?.find((entry) => entry.id === commentId);
+  if (!thread || !comment || thread.isDeleted || comment.isDeleted) {
+    throw new Error("Kunde inte hitta kommentaren som skulle uppdateras.");
+  }
+  if (!commentStartsWithAiGeneratedPrefix(comment.content)) {
+    throw new Error("Bara AI-genererade kommentarer som b\xF6rjar med 'AI-genererad kommentar:' f\xE5r uppdateras.");
+  }
+}
+async function addPullRequestComment(config2, project, repository, pullRequestId, title, text) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        comments: [
+          {
+            parentCommentId: 0,
+            content: formatAiGeneratedPullRequestComment(title, text),
+            commentType: 1
+          }
+        ],
+        status: 1
+      })
+    }
+  );
+}
+async function updatePullRequestComment(config2, project, repository, pullRequestId, threadId, commentId, title, text) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads/${threadId}/comments/${commentId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        content: formatAiGeneratedPullRequestComment(title, text)
+      })
+    }
+  );
+}
+async function replyPullRequestThread(config2, project, repository, pullRequestId, threadId, title, text, parentCommentId) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads/${threadId}/comments`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        content: formatAiGeneratedPullRequestComment(title, text),
+        parentCommentId: parentCommentId ?? 0,
+        commentType: 1
+      })
+    }
+  );
+}
+async function waitForActivePullRequestOnBranch(config2, project, repository, sourceRefName, retries = 6, delayMs = 2e3) {
+  for (let attempt = 0; attempt < retries; attempt++) {
+    const pullRequests = await listPullRequests(config2, project, repository, {
+      status: "active",
+      sourceRefName,
+      top: 10
+    });
+    if (pullRequests.length > 0) {
+      return pullRequests[0];
+    }
+    if (attempt < retries - 1) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  return void 0;
+}
+async function waitForPullRequestSourceCommit(config2, project, repository, pullRequestId, expectedCommitId, retries = 6, delayMs = 2e3) {
+  const normalizedExpected = normalizeCommitId(expectedCommitId);
+  for (let attempt = 0; attempt < retries; attempt++) {
+    const pullRequest = await getPullRequest(config2, project, repository, pullRequestId);
+    const currentCommit = normalizeCommitId(pullRequest.lastMergeSourceCommit?.commitId);
+    if (currentCommit === normalizedExpected) {
+      return pullRequest;
+    }
+    if (attempt < retries - 1) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  return getPullRequest(config2, project, repository, pullRequestId);
+}
+
 // node_modules/diff/lib/index.mjs
 function Diff() {
 }
@@ -15546,11 +16396,11 @@ Diff.prototype = {
       }
     }
   },
-  addToPath: function addToPath(path2, added, removed, oldPosInc, options) {
-    var last = path2.lastComponent;
+  addToPath: function addToPath(path4, added, removed, oldPosInc, options) {
+    var last = path4.lastComponent;
     if (last && !options.oneChangePerToken && last.added === added && last.removed === removed) {
       return {
-        oldPos: path2.oldPos + oldPosInc,
+        oldPos: path4.oldPos + oldPosInc,
         lastComponent: {
           count: last.count + 1,
           added,
@@ -15560,7 +16410,7 @@ Diff.prototype = {
       };
     } else {
       return {
-        oldPos: path2.oldPos + oldPosInc,
+        oldPos: path4.oldPos + oldPosInc,
         lastComponent: {
           count: 1,
           added,
@@ -16246,611 +17096,352 @@ function splitLines(text) {
   return result;
 }
 
-// src/index.ts
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { createInterface } from "node:readline/promises";
-import { stdin as input, stdout as output } from "node:process";
-import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
-var DEFAULT_API_VERSION = "5.1";
-var DEFAULT_PR_REVIEW_TITLE = "Kodgranskning av AI";
-var DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS = 24e3;
-var AI_COMMENT_PREFIX = "AI-genererad kommentar:";
-var MANAGED_HOOK_MARKER = "# exor-ado-auto-review managed hook";
-var MANAGED_AGENT_GUIDE_START = "<!-- exor-ado-onprem-mcp setup start -->";
-var MANAGED_AGENT_GUIDE_END = "<!-- exor-ado-onprem-mcp setup end -->";
-var SERVER_NAME = "exor-devops-onprem";
-var tools = [
-  {
-    name: "ado_connection_info",
-    description: "Show current Azure DevOps Server MCP configuration and auth mode.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_list_projects",
-    description: "List available Azure DevOps projects from the configured on-prem server.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_list_repositories",
-    description: "List repositories for a project in Azure DevOps Server.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        }
-      },
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_list_pull_requests",
-    description: "List pull requests for a repository in Azure DevOps Server.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        status: {
-          type: "string",
-          enum: ["active", "completed", "abandoned", "all"]
-        },
-        sourceRefName: {
-          type: "string",
-          description: "Optional source ref filter, for example refs/heads/my-branch."
-        },
-        top: {
-          type: "number",
-          minimum: 1,
-          maximum: 100
-        }
-      },
-      required: ["repository"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_get_pull_request",
-    description: "Get a specific pull request with repository and commit metadata.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        pullRequestId: {
-          type: "number",
-          minimum: 1
-        }
-      },
-      required: ["repository", "pullRequestId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_get_pull_request_work_items",
-    description: "Get work items linked to a pull request, including title/description context for code review.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        pullRequestId: {
-          type: "number",
-          minimum: 1
-        }
-      },
-      required: ["repository", "pullRequestId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_list_pull_request_commits",
-    description: "List commits included in a specific pull request.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        pullRequestId: {
-          type: "number",
-          minimum: 1
-        },
-        top: {
-          type: "number",
-          minimum: 1,
-          maximum: 200
-        }
-      },
-      required: ["repository", "pullRequestId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_get_pull_request_diff",
-    description: "Get review-friendly diff text for changed files in a pull request.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        pullRequestId: {
-          type: "number",
-          minimum: 1
-        },
-        top: {
-          type: "number",
-          minimum: 1,
-          maximum: 500,
-          description: "Maximum number of changed items to read from Azure DevOps before filtering folders."
-        },
-        maxFiles: {
-          type: "number",
-          minimum: 1,
-          maximum: 100,
-          description: "Maximum number of files to include in the generated diff output."
-        },
-        maxPatchLines: {
-          type: "number",
-          minimum: 20,
-          maximum: 2e3,
-          description: "Maximum number of diff lines per file before truncation."
-        }
-      },
-      required: ["repository", "pullRequestId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_list_pull_request_threads",
-    description: "List existing comment threads for a pull request.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        pullRequestId: {
-          type: "number",
-          minimum: 1
-        }
-      },
-      required: ["repository", "pullRequestId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_add_pull_request_comment",
-    description: "Add an AI-formatted summary comment to a pull request.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        pullRequestId: {
-          type: "number",
-          minimum: 1
-        },
-        title: {
-          type: "string",
-          description: "Optional comment title. Defaults to 'Kodgranskning av AI'."
-        },
-        text: {
-          type: "string",
-          description: "Comment body text."
-        }
-      },
-      required: ["repository", "pullRequestId", "text"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_update_pull_request_comment",
-    description: "Update an existing AI-formatted pull request comment.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        pullRequestId: {
-          type: "number",
-          minimum: 1
-        },
-        threadId: {
-          type: "number",
-          minimum: 1
-        },
-        commentId: {
-          type: "number",
-          minimum: 1
-        },
-        title: {
-          type: "string",
-          description: "Optional comment title. Defaults to 'Kodgranskning av AI'."
-        },
-        text: {
-          type: "string",
-          description: "Updated comment body text."
-        }
-      },
-      required: ["repository", "pullRequestId", "threadId", "commentId", "text"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_get_commit_diff",
-    description: "Get review-friendly diff text for a specific commit.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        repository: {
-          type: "string",
-          description: "Repository name or id."
-        },
-        commitId: {
-          type: "string",
-          description: "Commit SHA to review."
-        },
-        top: {
-          type: "number",
-          minimum: 1,
-          maximum: 500,
-          description: "Maximum number of changed items to read before folder filtering."
-        },
-        maxFiles: {
-          type: "number",
-          minimum: 1,
-          maximum: 100
-        },
-        maxPatchLines: {
-          type: "number",
-          minimum: 20,
-          maximum: 2e3
-        }
-      },
-      required: ["repository", "commitId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_query_wiql",
-    description: "Run a read-only WIQL query and return matching work item ids.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        query: {
-          type: "string",
-          description: "A WIQL query string."
-        }
-      },
-      required: ["query"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_get_work_items",
-    description: "Fetch work items in batch by ids from Azure DevOps Server.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        ids: {
-          type: "array",
-          items: {
-            type: "number"
-          },
-          minItems: 1,
-          maxItems: 200
-        },
-        fields: {
-          type: "array",
-          items: {
-            type: "string"
-          }
-        },
-        expand: {
-          type: "string",
-          enum: ["none", "relations", "fields", "links", "all"],
-          description: "Optional work item expand mode. Use 'relations' or 'all' to include linked artifacts."
-        }
-      },
-      required: ["ids"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_get_work_item_code_links",
-    description: "Resolve associated completed pull requests and direct commits from a work item's linked development artifacts, with duplicate merge chains collapsed for faster review.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        workItemId: {
-          type: "number",
-          minimum: 1
-        },
-        includeActivePullRequests: {
-          type: "boolean",
-          description: "When true, include active PRs in addition to completed PRs. Abandoned PRs are always skipped."
-        }
-      },
-      required: ["workItemId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_list_builds",
-    description: "List builds for a project in Azure DevOps Server.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: {
-          type: "string",
-          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
-        },
-        top: {
-          type: "number",
-          minimum: 1,
-          maximum: 100
-        },
-        branchName: {
-          type: "string"
-        },
-        statusFilter: {
-          type: "string"
-        },
-        definitionIds: {
-          type: "array",
-          items: {
-            type: "number"
-          }
-        }
-      },
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_list_work_item_comments",
-    description: "List comments for a work item in Azure DevOps Server.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        workItemId: {
-          type: "number",
-          minimum: 1
-        },
-        top: {
-          type: "number",
-          minimum: 1,
-          maximum: 200
-        },
-        includeDeleted: {
-          type: "boolean"
-        }
-      },
-      required: ["workItemId"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_add_work_item_comment",
-    description: "Add an AI-formatted comment to a work item in Azure DevOps Server.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        workItemId: {
-          type: "number",
-          minimum: 1
-        },
-        title: {
-          type: "string",
-          description: "Comment title shown below the AI-generated comment prefix."
-        },
-        text: {
-          type: "string",
-          description: "Comment body text."
-        }
-      },
-      required: ["workItemId", "title", "text"],
-      additionalProperties: false
-    }
-  },
-  {
-    name: "ado_update_work_item_comment",
-    description: "Update a work item comment using the AI comment format.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        workItemId: {
-          type: "number",
-          minimum: 1
-        },
-        commentId: {
-          type: "number",
-          minimum: 1
-        },
-        title: {
-          type: "string",
-          description: "Comment title shown below the AI-generated comment prefix."
-        },
-        text: {
-          type: "string",
-          description: "Updated comment body text."
-        }
-      },
-      required: ["workItemId", "commentId", "title", "text"],
-      additionalProperties: false
-    }
+// src/utils/throttle.ts
+function pLimit(concurrency) {
+  if (concurrency < 1) {
+    throw new Error("Concurrency must be at least 1");
   }
-];
-function normalizeBaseUrl(value) {
-  return value.trim().replace(/[\\/]+$/, "");
-}
-function encodePathSegment(value) {
-  return encodeURIComponent(value.trim());
-}
-function toTextResult(value) {
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(value, null, 2)
+  const queue = [];
+  let activeCount = 0;
+  const next = () => {
+    activeCount--;
+    if (queue.length > 0) {
+      const task = queue.shift();
+      if (task) {
+        task();
       }
-    ]
+    }
+  };
+  const run = async (fn) => {
+    activeCount++;
+    try {
+      return await fn();
+    } finally {
+      next();
+    }
+  };
+  return (fn) => {
+    return new Promise((resolve, reject) => {
+      const execute = () => {
+        run(fn).then(resolve, reject);
+      };
+      if (activeCount < concurrency) {
+        execute();
+      } else {
+        queue.push(execute);
+      }
+    });
   };
 }
-function escapeMarkdownInline(value) {
-  return value.replace(/([\\`*_{}\[\]()#+\-.!|>])/g, "\\$1");
-}
-function escapeHtml(value) {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-function normalizeAiCommentParts(title, text) {
-  const trimmedTitle = title.trim();
-  const normalizedText = text.replace(/\r\n/g, "\n").trim();
-  if (!trimmedTitle) {
-    throw new Error("title \xE4r obligatorisk.");
-  }
-  if (!normalizedText) {
-    throw new Error("text \xE4r obligatorisk.");
-  }
-  return {
-    trimmedTitle,
-    normalizedText
-  };
-}
-function formatAiGeneratedPullRequestComment(title, text) {
-  const { trimmedTitle, normalizedText } = normalizeAiCommentParts(title, text);
-  return `*${escapeMarkdownInline(AI_COMMENT_PREFIX)}*
 
-### ${escapeMarkdownInline(trimmedTitle)}
-
-${normalizedText}`;
-}
-function formatAiGeneratedWorkItemComment(title, text) {
-  const { trimmedTitle, normalizedText } = normalizeAiCommentParts(title, text);
-  const htmlBody = escapeHtml(normalizedText).replace(/\n/g, "<br />\n");
-  return `<p><i>${escapeHtml(AI_COMMENT_PREFIX)}</i></p>
-<h3>${escapeHtml(trimmedTitle)}</h3>
-<p>${htmlBody}</p>`;
-}
-function mapComment(comment) {
-  return {
-    workItemId: comment.workItemId,
-    commentId: comment.commentId ?? comment.id,
-    version: comment.version,
-    text: comment.text,
-    isDeleted: comment.isDeleted ?? false,
-    createdDate: comment.createdDate,
-    modifiedDate: comment.modifiedDate,
-    createdBy: comment.createdBy?.displayName ?? comment.createdBy?.uniqueName,
-    modifiedBy: comment.modifiedBy?.displayName ?? comment.modifiedBy?.uniqueName
-  };
-}
-function commentStartsWithAiGeneratedPrefix(value) {
-  if (!value) {
+// src/services/gitService.ts
+function isTextReviewableItem(item) {
+  if (!item || item.isFolder) {
     return false;
   }
-  const normalized = value.trimStart().replace(/<[^>]+>/g, "").replace(/^[*_`~#>\s-]+/, "").trimStart();
-  return normalized.startsWith(AI_COMMENT_PREFIX);
+  if (item.contentMetadata?.isBinary || item.contentMetadata?.isImage) {
+    return false;
+  }
+  return typeof item.content === "string";
 }
-function mapPullRequest(pullRequest) {
+async function getGitItemAtCommit(config2, project, repository, path4, commitId) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/items`,
+    void 0,
+    {
+      path: path4,
+      includeContent: "true",
+      includeContentMetadata: "true",
+      "$format": "json",
+      "versionDescriptor.version": commitId,
+      "versionDescriptor.versionType": "commit"
+    }
+  );
+}
+async function getFileContent(config2, project, repository, filePath, version2, versionType = "branch") {
+  const query = {
+    path: filePath,
+    includeContent: "true",
+    includeContentMetadata: "true",
+    "$format": "json"
+  };
+  if (version2) {
+    query["versionDescriptor.version"] = version2;
+    query["versionDescriptor.versionType"] = versionType;
+  }
+  const item = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/items`,
+    void 0,
+    query
+  );
+  const isBinary = Boolean(item.contentMetadata?.isBinary || item.contentMetadata?.isImage);
   return {
-    id: pullRequest.pullRequestId,
-    title: pullRequest.title,
-    description: pullRequest.description,
-    status: pullRequest.status,
-    isDraft: pullRequest.isDraft ?? false,
-    mergeStatus: pullRequest.mergeStatus,
-    creationDate: pullRequest.creationDate,
-    closedDate: pullRequest.closedDate,
-    sourceRefName: pullRequest.sourceRefName,
-    targetRefName: pullRequest.targetRefName,
-    createdBy: pullRequest.createdBy?.displayName ?? pullRequest.createdBy?.uniqueName,
-    repository: {
-      id: pullRequest.repository?.id,
-      name: pullRequest.repository?.name
-    },
-    lastMergeSourceCommitId: pullRequest.lastMergeSourceCommit?.commitId,
-    lastMergeTargetCommitId: pullRequest.lastMergeTargetCommit?.commitId,
-    lastMergeCommitId: pullRequest.lastMergeCommit?.commitId,
-    reviewers: (pullRequest.reviewers ?? []).map((reviewer) => ({
-      name: reviewer.displayName,
-      vote: reviewer.vote
-    })),
-    url: pullRequest.url
+    path: item.path ?? filePath,
+    commitId: item.commitId,
+    content: isBinary ? "[Bin\xE4rt inneh\xE5ll]" : item.content ?? "",
+    isBinary,
+    contentType: item.contentMetadata?.contentType
   };
 }
+async function getCommit(config2, project, repository, commitId) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/commits/${encodePathSegment(commitId)}`
+  );
+}
+async function getCommitChanges(config2, project, repository, commitId, top = 200) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/commits/${encodePathSegment(commitId)}/changes`,
+    void 0,
+    {
+      top
+    }
+  );
+}
+async function listBranches(config2, project, repository) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/refs`,
+    void 0,
+    {
+      filter: "heads/"
+    }
+  );
+  return (response.value ?? []).map((ref) => ({
+    name: ref.name.replace(/^refs\/heads\//, ""),
+    objectId: ref.objectId,
+    creator: ref.creator
+  }));
+}
+async function listCommits(config2, project, repository, options = {}) {
+  const query = {
+    "$top": options.top ?? 25
+  };
+  if (options.branch) {
+    query["searchCriteria.itemVersion.version"] = options.branch;
+    query["searchCriteria.itemVersion.versionType"] = "branch";
+  }
+  if (options.author) {
+    query["searchCriteria.author"] = options.author;
+  }
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/commits`,
+    void 0,
+    query
+  );
+  return response.value ?? [];
+}
+async function buildReviewDiffFiles(config2, project, repository, changes, oldCommitId, newCommitId, maxFiles, maxPatchLines) {
+  const candidateChanges = changes.filter((change) => !change.item?.isFolder).slice(0, maxFiles);
+  const limit = pLimit(4);
+  return Promise.all(
+    candidateChanges.map(
+      (change) => limit(async () => {
+        const currentPath = change.item?.path;
+        const originalPath = change.originalPath ?? currentPath;
+        const changeType = change.changeType ?? "unknown";
+        if (!currentPath && !originalPath) {
+          return {
+            path: null,
+            originalPath: null,
+            changeType,
+            skipped: true,
+            skippedReason: "Changed item saknar path."
+          };
+        }
+        const isAdd = changeType.includes("add");
+        const isDelete = changeType.includes("delete");
+        const shouldReadOld = !isAdd && !!oldCommitId;
+        const shouldReadNew = !isDelete;
+        const [oldItem, newItem] = await Promise.all([
+          shouldReadOld && originalPath && oldCommitId ? getGitItemAtCommit(config2, project, repository, originalPath, oldCommitId).catch(() => void 0) : Promise.resolve(void 0),
+          shouldReadNew && currentPath ? getGitItemAtCommit(config2, project, repository, currentPath, newCommitId).catch(() => void 0) : Promise.resolve(void 0)
+        ]);
+        if (oldItem && !isTextReviewableItem(oldItem) || newItem && !isTextReviewableItem(newItem)) {
+          return {
+            path: currentPath ?? originalPath ?? null,
+            originalPath: originalPath ?? null,
+            changeType,
+            skipped: true,
+            skippedReason: "Filen verkar vara bin\xE4r, bild eller saknar textinneh\xE5ll."
+          };
+        }
+        const oldContent = oldItem?.content ?? "";
+        const newContent = newItem?.content ?? "";
+        const patch = createTwoFilesPatch(
+          originalPath ?? currentPath ?? "before",
+          currentPath ?? originalPath ?? "after",
+          oldContent,
+          newContent,
+          oldCommitId ?? "",
+          newCommitId
+        );
+        const truncatedPatch = truncateLines(patch, maxPatchLines);
+        return {
+          path: currentPath ?? originalPath ?? null,
+          originalPath: originalPath ?? null,
+          changeType,
+          skipped: false,
+          patch: truncatedPatch.text,
+          patchTruncated: truncatedPatch.truncated
+        };
+      })
+    )
+  );
+}
+async function getPullRequestDiffResult(config2, project, repository, pullRequestId, options = {}) {
+  const maxFiles = Math.min(options.maxFiles ?? 20, 100);
+  const maxPatchLines = Math.min(options.maxPatchLines ?? 400, 2e3);
+  const pullRequest = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}`
+  );
+  let sourceCommitId = pullRequest.lastMergeSourceCommit?.commitId;
+  let targetCommitId = pullRequest.lastMergeTargetCommit?.commitId;
+  if (!sourceCommitId || !targetCommitId) {
+    const commitsResponse = await adoRequest(
+      config2,
+      `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/commits`,
+      void 0,
+      { "$top": 1 }
+    );
+    const commits = Array.isArray(commitsResponse) ? commitsResponse : commitsResponse.value ?? [];
+    if (!sourceCommitId && commits.length > 0 && commits[0].commitId) {
+      sourceCommitId = commits[0].commitId;
+    }
+    if (!targetCommitId && pullRequest.targetRefName) {
+      const cleanRef = pullRequest.targetRefName.replace(/^refs\//, "");
+      const targetRef = await adoRequest(
+        config2,
+        `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/refs`,
+        void 0,
+        { filter: cleanRef }
+      ).catch(() => ({ value: [] }));
+      if (targetRef.value && targetRef.value.length > 0) {
+        targetCommitId = targetRef.value[0].objectId;
+      }
+    }
+  }
+  if (!sourceCommitId || !targetCommitId) {
+    throw new Error(
+      "Pull request saknar commit-information f\xF6r diff. lastMergeSourceCommit och lastMergeTargetCommit kr\xE4vs."
+    );
+  }
+  const diffResponse = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/diffs/commits`,
+    void 0,
+    {
+      "$top": options.top ?? 200,
+      diffCommonCommit: "true",
+      baseVersion: targetCommitId,
+      baseVersionType: "commit",
+      targetVersion: sourceCommitId,
+      targetVersionType: "commit"
+    }
+  );
+  const files = await buildReviewDiffFiles(
+    config2,
+    project,
+    repository,
+    diffResponse.changes ?? [],
+    targetCommitId,
+    sourceCommitId,
+    maxFiles,
+    maxPatchLines
+  );
+  return {
+    pullRequest,
+    sourceCommitId,
+    targetCommitId,
+    diffSummary: {
+      allChangesIncluded: diffResponse.allChangesIncluded ?? false,
+      changeCounts: diffResponse.changeCounts ?? {},
+      commonCommit: diffResponse.commonCommit,
+      aheadCount: diffResponse.aheadCount,
+      behindCount: diffResponse.behindCount
+    },
+    includedFileCount: files.length,
+    files
+  };
+}
+async function getPullRequestChangesSummary(config2, project, repository, pullRequestId, top = 200) {
+  const pullRequest = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}`
+  );
+  const sourceCommitId = pullRequest.lastMergeSourceCommit?.commitId;
+  const targetCommitId = pullRequest.lastMergeTargetCommit?.commitId;
+  if (!sourceCommitId || !targetCommitId) {
+    throw new Error("Pull request saknar commit-information.");
+  }
+  const diffResponse = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/diffs/commits`,
+    void 0,
+    {
+      "$top": top,
+      diffCommonCommit: "true",
+      baseVersion: targetCommitId,
+      baseVersionType: "commit",
+      targetVersion: sourceCommitId,
+      targetVersionType: "commit"
+    }
+  );
+  const changes = (diffResponse.changes ?? []).map((change) => ({
+    path: change.item?.path ?? change.originalPath ?? null,
+    changeType: change.changeType ?? "unknown",
+    isFolder: Boolean(change.item?.isFolder)
+  }));
+  return {
+    pullRequestId,
+    sourceCommitId,
+    targetCommitId,
+    changeCounts: diffResponse.changeCounts ?? {},
+    allChangesIncluded: diffResponse.allChangesIncluded ?? false,
+    changes
+  };
+}
+async function getPullRequestFileDiff(config2, project, repository, pullRequestId, filePath, maxPatchLines = 1e3) {
+  const pullRequest = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}`
+  );
+  const sourceCommitId = pullRequest.lastMergeSourceCommit?.commitId;
+  const targetCommitId = pullRequest.lastMergeTargetCommit?.commitId;
+  if (!sourceCommitId || !targetCommitId) {
+    throw new Error("Pull request saknar commit-information.");
+  }
+  const [oldItem, newItem] = await Promise.all([
+    getGitItemAtCommit(config2, project, repository, filePath, targetCommitId).catch(() => void 0),
+    getGitItemAtCommit(config2, project, repository, filePath, sourceCommitId).catch(() => void 0)
+  ]);
+  if (!oldItem && !newItem) {
+    throw new Error(`Filen '${filePath}' hittades inte i pull requestens commits.`);
+  }
+  const oldContent = oldItem?.content ?? "";
+  const newContent = newItem?.content ?? "";
+  const patch = createTwoFilesPatch(
+    filePath,
+    filePath,
+    oldContent,
+    newContent,
+    targetCommitId,
+    sourceCommitId
+  );
+  return {
+    filePath,
+    sourceCommitId,
+    targetCommitId,
+    patch: truncateLines(patch, maxPatchLines).text
+  };
+}
+
+// src/services/workItemService.ts
 function getWorkItemStringField(workItem, fieldName) {
   const value = workItem.fields?.[fieldName];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : void 0;
@@ -16870,72 +17461,11 @@ function summarizePullRequestWorkItem(workItem) {
     type: getWorkItemStringField(workItem, "System.WorkItemType"),
     assignedTo: getWorkItemStringField(workItem, "System.AssignedTo"),
     description: sanitizeWorkItemText(getWorkItemStringField(workItem, "System.Description")),
-    acceptanceCriteria: sanitizeWorkItemText(getWorkItemStringField(workItem, "Microsoft.VSTS.Common.AcceptanceCriteria")),
+    acceptanceCriteria: sanitizeWorkItemText(
+      getWorkItemStringField(workItem, "Microsoft.VSTS.Common.AcceptanceCriteria")
+    ),
     reproductionSteps: sanitizeWorkItemText(getWorkItemStringField(workItem, "Microsoft.VSTS.TCM.ReproSteps"))
   };
-}
-function mapPullRequestComment(comment) {
-  return {
-    id: comment.id,
-    parentCommentId: comment.parentCommentId,
-    content: comment.content,
-    publishedDate: comment.publishedDate,
-    lastUpdatedDate: comment.lastUpdatedDate,
-    isDeleted: comment.isDeleted ?? false,
-    author: comment.author?.displayName ?? comment.author?.uniqueName,
-    commentType: comment.commentType
-  };
-}
-function mapPullRequestThread(thread) {
-  return {
-    id: thread.id,
-    status: thread.status,
-    isDeleted: thread.isDeleted ?? false,
-    publishedDate: thread.publishedDate,
-    lastUpdatedDate: thread.lastUpdatedDate,
-    filePath: thread.threadContext?.filePath ?? null,
-    comments: (thread.comments ?? []).map(mapPullRequestComment)
-  };
-}
-function truncate(value, maxLength = 800) {
-  if (value.length <= maxLength) {
-    return value;
-  }
-  return `${value.slice(0, maxLength)}...`;
-}
-function truncateLines(value, maxLines, maxChars = 3e4) {
-  const normalized = value.replace(/\r\n/g, "\n");
-  const lines = normalized.split("\n");
-  if (lines.length > maxLines) {
-    return {
-      text: `${lines.slice(0, maxLines).join("\n")}
-... [diff truncated after ${maxLines} lines]`,
-      truncated: true
-    };
-  }
-  if (normalized.length > maxChars) {
-    return {
-      text: `${normalized.slice(0, maxChars)}
-... [diff truncated after ${maxChars} characters]`,
-      truncated: true
-    };
-  }
-  return {
-    text: normalized,
-    truncated: false
-  };
-}
-function normalizeCollection(response) {
-  return Array.isArray(response) ? response : response.value ?? [];
-}
-function isTextReviewableItem(item) {
-  if (!item || item.isFolder) {
-    return false;
-  }
-  if (item.contentMetadata?.isBinary || item.contentMetadata?.isImage) {
-    return false;
-  }
-  return typeof item.content === "string";
 }
 function mapWorkItemRelation(relation) {
   return {
@@ -16986,397 +17516,98 @@ function parseGitArtifactUrl(url) {
   }
   return void 0;
 }
-function normalizeCommitId(commitId) {
-  const normalized = commitId?.trim().toLowerCase();
-  return normalized && normalized.length > 0 ? normalized : void 0;
-}
-function isGitCommitId(commitId) {
-  const normalized = normalizeCommitId(commitId);
-  return normalized ? /^[0-9a-f]{40}$/i.test(normalized) : false;
-}
-function collectPullRequestReviewCommitIds(pullRequest, commits) {
-  const commitIds = /* @__PURE__ */ new Set();
-  for (const commitId of [
-    pullRequest.lastMergeSourceCommit?.commitId,
-    pullRequest.lastMergeCommit?.commitId,
-    ...commits.map((commit) => commit.commitId)
-  ]) {
-    if (!isGitCommitId(commitId)) {
-      continue;
-    }
-    commitIds.add(normalizeCommitId(commitId));
-  }
-  return [...commitIds].sort();
-}
-function getPullRequestDeduplicationKeys(pullRequest, reviewCommitIds) {
-  const keys = [];
-  const sourceCommitId = normalizeCommitId(pullRequest.lastMergeSourceCommit?.commitId);
-  const mergeCommitId = normalizeCommitId(pullRequest.lastMergeCommit?.commitId);
-  if (isGitCommitId(sourceCommitId)) {
-    keys.push(`source:${sourceCommitId}`);
-  }
-  if (reviewCommitIds.length > 0) {
-    keys.push(`commits:${reviewCommitIds.join(",")}`);
-  }
-  if (isGitCommitId(mergeCommitId)) {
-    keys.push(`merge:${mergeCommitId}`);
-  }
-  return keys;
-}
-function getPullRequestSortTimestamp(pullRequest) {
-  const timestamps = [pullRequest.closedDate, pullRequest.creationDate].map((value) => value ? Date.parse(value) : Number.NaN).filter(Number.isFinite);
-  return timestamps.length > 0 ? Math.max(...timestamps) : 0;
-}
-async function buildReviewDiffFiles(config2, project, repository, changes, oldCommitId, newCommitId, maxFiles, maxPatchLines) {
-  const candidateChanges = changes.filter((change) => !change.item?.isFolder).slice(0, maxFiles);
-  return Promise.all(
-    candidateChanges.map(async (change) => {
-      const currentPath = change.item?.path;
-      const originalPath = change.originalPath ?? currentPath;
-      const changeType = change.changeType ?? "unknown";
-      if (!currentPath && !originalPath) {
-        return {
-          path: null,
-          originalPath: null,
-          changeType,
-          skipped: true,
-          skippedReason: "Changed item saknar path."
-        };
-      }
-      const isAdd = changeType.includes("add");
-      const isDelete = changeType.includes("delete");
-      const shouldReadOld = !isAdd && !!oldCommitId;
-      const shouldReadNew = !isDelete;
-      const [oldItem, newItem] = await Promise.all([
-        shouldReadOld && originalPath && oldCommitId ? getGitItemAtCommit(config2, project, repository, originalPath, oldCommitId) : Promise.resolve(void 0),
-        shouldReadNew && currentPath ? getGitItemAtCommit(config2, project, repository, currentPath, newCommitId) : Promise.resolve(void 0)
-      ]);
-      if (oldItem && !isTextReviewableItem(oldItem) || newItem && !isTextReviewableItem(newItem)) {
-        return {
-          path: currentPath ?? originalPath ?? null,
-          originalPath: originalPath ?? null,
-          changeType,
-          skipped: true,
-          skippedReason: "Filen verkar vara bin\xE4r, bild eller saknar textinneh\xE5ll."
-        };
-      }
-      const oldContent = oldItem?.content ?? "";
-      const newContent = newItem?.content ?? "";
-      const patch = createTwoFilesPatch(
-        originalPath ?? currentPath ?? "before",
-        currentPath ?? originalPath ?? "after",
-        oldContent,
-        newContent,
-        oldCommitId ?? "",
-        newCommitId
-      );
-      const truncatedPatch = truncateLines(patch, maxPatchLines);
-      return {
-        path: currentPath ?? originalPath ?? null,
-        originalPath: originalPath ?? null,
-        changeType,
-        skipped: false,
-        patch: truncatedPatch.text,
-        patchTruncated: truncatedPatch.truncated
-      };
-    })
-  );
-}
-function resolveAuth(config2) {
-  const useDefaultCredentials = config2.ADO_USE_DEFAULT_CREDENTIALS?.trim().toLowerCase();
-  if (useDefaultCredentials === "true" || useDefaultCredentials === "1" || useDefaultCredentials === "yes") {
-    return {
-      authMode: "windows"
-    };
-  }
-  const explicitHeader = config2.ADO_AUTH_HEADER?.trim();
-  if (explicitHeader) {
-    return {
-      authHeader: explicitHeader,
-      authMode: "header"
-    };
-  }
-  const pat = config2.ADO_PAT?.trim();
-  if (pat) {
-    return {
-      authHeader: `Basic ${Buffer.from(`:${pat}`).toString("base64")}`,
-      authMode: "pat"
-    };
-  }
-  const basicUsername = config2.ADO_BASIC_USERNAME?.trim();
-  const basicPassword = config2.ADO_BASIC_PASSWORD ?? "";
-  if (basicUsername) {
-    return {
-      authHeader: `Basic ${Buffer.from(`${basicUsername}:${basicPassword}`).toString("base64")}`,
-      authMode: "basic"
-    };
-  }
-  if (process.platform === "win32") {
-    return {
-      authMode: "windows"
-    };
-  }
-  return {
-    authMode: "anonymous"
-  };
-}
-function readConfigFromValues(values) {
-  const auth = resolveAuth(values);
-  const baseUrl = values.ADO_BASE_URL?.trim();
-  if (!baseUrl) {
-    throw new Error("ADO_BASE_URL saknas. Ange collection-URL till Azure DevOps Server.");
-  }
-  const apiVersion = values.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
-  return {
-    baseUrl: normalizeBaseUrl(baseUrl),
-    apiVersion,
-    commentsApiVersion: values.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
-    defaultProject: values.ADO_DEFAULT_PROJECT?.trim() || void 0,
-    authHeader: auth.authHeader,
-    authMode: auth.authMode,
-    useDefaultCredentials: auth.authMode === "windows"
-  };
-}
-function readConfig() {
-  const pluginRoot = resolvePluginRoot();
-  const processEnv = normalizeStringRecord(
-    Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("ADO_")))
-  );
-  const workspaceEnv = readWorkspaceServerEnvSync(pluginRoot);
-  const userEnv = readUserServerEnvSync(pluginRoot);
-  return readConfigFromValues(mergeStringRecords(userEnv, workspaceEnv, processEnv));
-}
-function ensureProject(project, config2) {
-  const resolvedProject = project?.trim() || config2.defaultProject;
-  if (!resolvedProject) {
-    throw new Error("Projekt saknas. Ange project i tool-anropet eller s\xE4tt ADO_DEFAULT_PROJECT.");
-  }
-  return resolvedProject;
-}
-function buildUrl(config2, path2, query = {}) {
-  const normalizedPath = path2.startsWith("/") ? path2 : `/${path2}`;
-  const url = new URL(`${config2.baseUrl}${normalizedPath}`);
-  url.searchParams.set("api-version", config2.apiVersion);
-  for (const [key, value] of Object.entries(query)) {
-    if (value === void 0 || value === "") {
-      continue;
-    }
-    url.searchParams.set(key, String(value));
-  }
-  return url;
-}
-async function adoRequest(config2, path2, init, query) {
-  if (config2.useDefaultCredentials) {
-    return powershellAdoRequest(config2, path2, init, query);
-  }
-  const headers = new Headers(init?.headers);
-  headers.set("Accept", "application/json");
-  if (init?.body) {
-    headers.set("Content-Type", "application/json");
-  }
-  if (config2.authHeader) {
-    headers.set("Authorization", config2.authHeader);
-  }
-  const response = await fetch(buildUrl(config2, path2, query), {
-    ...init,
-    headers
-  });
-  if (!response.ok) {
-    const body = truncate(await response.text());
-    throw new Error(`Azure DevOps-anrop misslyckades (${response.status} ${response.statusText}): ${body}`);
-  }
-  return await response.json();
-}
-var execFileAsync = promisify(execFile);
-async function execPowerShellEncodedScript(encodedScript, env) {
-  const shells = process.platform === "win32" ? ["pwsh", "powershell.exe"] : ["pwsh"];
-  let lastError;
-  for (const shell of shells) {
-    try {
-      const result = await execFileAsync(shell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedScript], {
-        env,
-        maxBuffer: 10 * 1024 * 1024
-      });
-      return {
-        shell,
-        ...result
-      };
-    } catch (error2) {
-      lastError = error2;
-      if (error2.code !== "ENOENT") {
-        throw error2;
-      }
-    }
-  }
-  throw lastError ?? new Error("Kunde inte starta PowerShell.");
-}
-async function powershellAdoRequest(config2, path2, init, query) {
-  const url = buildUrl(config2, path2, query).toString();
-  const method = init?.method ?? "GET";
-  const body = typeof init?.body === "string" ? init.body : "";
-  const script = `
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-$WarningPreference = 'SilentlyContinue'
-$headers = @{ Accept = 'application/json' }
-$params = @{
-  Uri = $env:REQUEST_URL
-  Method = $env:REQUEST_METHOD
-  UseDefaultCredentials = $true
-  Headers = $headers
-}
-if ($PSVersionTable.PSVersion.Major -ge 6) {
-  $params['AllowUnencryptedAuthentication'] = $true
-}
-if ($env:REQUEST_BODY) {
-  $params['ContentType'] = 'application/json'
-  $params['Body'] = $env:REQUEST_BODY
-}
-$response = Invoke-RestMethod @params
-if ($null -eq $response) {
-  [Console]::Out.Write('null')
-} else {
-  [Console]::Out.Write(($response | ConvertTo-Json -Depth 100 -Compress))
-}
-`;
-  const encodedScript = Buffer.from(script, "utf16le").toString("base64");
-  const { stdout, stderr } = await execPowerShellEncodedScript(encodedScript, {
-    ...process.env,
-    REQUEST_URL: url,
-    REQUEST_METHOD: method,
-    REQUEST_BODY: body
-  });
-  if (stderr?.trim()) {
-    throw new Error(truncate(stderr.trim()));
-  }
-  try {
-    return JSON.parse(stdout);
-  } catch (error2) {
-    throw new Error(`Kunde inte tolka JSON-svar fr\xE5n PowerShell-anrop: ${truncate(stdout)} (${truncate(String(error2))})`);
-  }
-}
-function asString(value) {
-  if (typeof value !== "string") {
-    return void 0;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : void 0;
-}
-function asNumber(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return void 0;
-  }
-  return value;
-}
-function asNumberArray(value) {
-  if (!Array.isArray(value)) {
-    return void 0;
-  }
-  const numbers = value.filter((item) => typeof item === "number" && Number.isFinite(item));
-  return numbers.length > 0 ? numbers : [];
-}
-function asStringArray(value) {
-  if (!Array.isArray(value)) {
-    return void 0;
-  }
-  const values = value.filter((item) => typeof item === "string").map((item) => item.trim()).filter((item) => item.length > 0);
-  return values.length > 0 ? values : [];
-}
-async function getPullRequest(config2, project, repository, pullRequestId) {
-  return adoRequest(
-    config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}`
-  );
-}
-async function getGitItemAtCommit(config2, project, repository, path2, commitId) {
-  return adoRequest(
-    config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/items`,
-    void 0,
-    {
-      path: path2,
-      includeContent: "true",
-      includeContentMetadata: "true",
-      "$format": "json",
-      "versionDescriptor.version": commitId,
-      "versionDescriptor.versionType": "commit"
-    }
-  );
-}
 async function getWorkItem(config2, _project, workItemId, expand) {
   return adoRequest(
     config2,
     `/_apis/wit/workitems/${workItemId}`,
     void 0,
-    {
-      "$expand": expand
-    }
+    expand ? { "$expand": expand } : void 0
   );
 }
-async function getCommit(config2, project, repository, commitId) {
-  return adoRequest(
-    config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/commits/${encodePathSegment(commitId)}`
-  );
-}
-async function getCommitChanges(config2, project, repository, commitId, top) {
-  return adoRequest(
-    config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/commits/${encodePathSegment(commitId)}/changes`,
-    void 0,
-    {
-      top
-    }
-  );
-}
-async function listPullRequestWorkItems(config2, project, repository, pullRequestId) {
-  const refsResponse = await adoRequest(
-    config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/workitems`
-  );
-  const workItemRefs = normalizeCollection(refsResponse);
-  const ids = workItemRefs.map((workItem) => workItem.id).filter((id) => typeof id === "number" && Number.isFinite(id));
-  if (ids.length === 0) {
-    return [];
-  }
-  const workItemsResponse = await adoRequest(
+async function getWorkItems(config2, ids, fields, expand) {
+  const response = await adoRequest(
     config2,
     "/_apis/wit/workitems",
     void 0,
     {
       ids: ids.join(","),
-      fields: [
-        "System.Title",
-        "System.State",
-        "System.WorkItemType",
-        "System.AssignedTo",
-        "System.Description",
-        "Microsoft.VSTS.Common.AcceptanceCriteria",
-        "Microsoft.VSTS.TCM.ReproSteps"
-      ].join(",")
-    }
-  );
-  return (workItemsResponse.value ?? []).map(summarizePullRequestWorkItem);
-}
-async function listPullRequests(config2, project, repository, options = {}) {
-  const response = await adoRequest(
-    config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullrequests`,
-    void 0,
-    {
-      "searchCriteria.status": options.status ?? "active",
-      "searchCriteria.sourceRefName": options.sourceRefName,
-      "$top": options.top ?? 25
+      fields: fields?.join(","),
+      "$expand": expand
     }
   );
   return response.value ?? [];
 }
-async function listPullRequestThreads(config2, project, repository, pullRequestId) {
+async function listPullRequestWorkItems(config2, project, repository, pullRequestId) {
   const response = await adoRequest(
     config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads`
+    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/workitems`
   );
-  return normalizeCollection(response);
+  const workItemRefs = Array.isArray(response) ? response : response.value ?? [];
+  const ids = workItemRefs.map((item) => typeof item.id === "number" ? item.id : Number(item.id)).filter((id) => Number.isFinite(id) && id > 0);
+  if (ids.length === 0) {
+    return [];
+  }
+  const workItems = await getWorkItems(config2, ids);
+  return workItems.map(summarizePullRequestWorkItem);
+}
+async function queryWiql(config2, project, query) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/wit/wiql`,
+    {
+      method: "POST",
+      body: JSON.stringify({ query })
+    }
+  );
+}
+async function searchWorkItems(config2, project, options = {}) {
+  const clauses = [`[System.TeamProject] = '${project.replace(/'/g, "''")}'`];
+  if (options.state) {
+    clauses.push(`[System.State] = '${options.state.replace(/'/g, "''")}'`);
+  }
+  if (options.workItemType) {
+    clauses.push(`[System.WorkItemType] = '${options.workItemType.replace(/'/g, "''")}'`);
+  }
+  if (options.assignedTo) {
+    clauses.push(`[System.AssignedTo] CONTAINS '${options.assignedTo.replace(/'/g, "''")}'`);
+  }
+  if (options.text) {
+    clauses.push(
+      `([System.Title] CONTAINS '${options.text.replace(/'/g, "''")}' OR [System.Description] CONTAINS '${options.text.replace(/'/g, "''")}')`
+    );
+  }
+  const top = Math.min(options.top ?? 25, 100);
+  const wiql = `SELECT [System.Id] FROM WorkItems WHERE ${clauses.join(" AND ")} ORDER BY [System.ChangedDate] DESC`;
+  const wiqlResult = await queryWiql(config2, project, wiql);
+  const ids = (wiqlResult.workItems ?? []).map((wi) => wi.id).slice(0, top);
+  if (ids.length === 0) {
+    return [];
+  }
+  const workItems = await getWorkItems(config2, ids);
+  return workItems.map(summarizePullRequestWorkItem);
+}
+async function getWorkItemHistory(config2, workItemId, top = 20) {
+  const response = await adoRequest(
+    config2,
+    `/_apis/wit/workItems/${workItemId}/revisions`,
+    void 0,
+    {
+      "$top": top
+    }
+  );
+  return (response.value ?? []).reverse();
+}
+async function listWorkItemComments(config2, project, workItemId, top = 50, includeDeleted = false) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/wit/workItems/${workItemId}/comments`,
+    void 0,
+    {
+      "api-version": config2.commentsApiVersion,
+      "$top": top,
+      includeDeleted: includeDeleted ? "true" : void 0
+    }
+  );
 }
 async function getWorkItemComment(config2, project, workItemId, commentId) {
   return adoRequest(
@@ -17388,17 +17619,6 @@ async function getWorkItemComment(config2, project, workItemId, commentId) {
     }
   );
 }
-async function assertPullRequestCommentIsAiGenerated(config2, project, repository, pullRequestId, threadId, commentId) {
-  const threads = await listPullRequestThreads(config2, project, repository, pullRequestId);
-  const thread = threads.find((entry) => entry.id === threadId);
-  const comment = thread?.comments?.find((entry) => entry.id === commentId);
-  if (!thread || !comment || thread.isDeleted || comment.isDeleted) {
-    throw new Error("Kunde inte hitta kommentaren som skulle uppdateras.");
-  }
-  if (!commentStartsWithAiGeneratedPrefix(comment.content)) {
-    throw new Error("Bara AI-genererade kommentarer som b\xF6rjar med 'AI-genererad kommentar:' f\xE5r uppdateras.");
-  }
-}
 async function assertWorkItemCommentIsAiGenerated(config2, project, workItemId, commentId) {
   const comment = await getWorkItemComment(config2, project, workItemId, commentId);
   if (comment.isDeleted) {
@@ -17408,435 +17628,216 @@ async function assertWorkItemCommentIsAiGenerated(config2, project, workItemId, 
     throw new Error("Bara AI-genererade kommentarer som b\xF6rjar med 'AI-genererad kommentar:' f\xE5r uppdateras.");
   }
 }
-async function addPullRequestComment(config2, project, repository, pullRequestId, title, text) {
+async function addWorkItemComment(config2, project, workItemId, title, text) {
   return adoRequest(
     config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads`,
+    `/${encodePathSegment(project)}/_apis/wit/workItems/${workItemId}/comments`,
     {
       method: "POST",
       body: JSON.stringify({
-        comments: [
-          {
-            parentCommentId: 0,
-            content: formatAiGeneratedPullRequestComment(title, text),
-            commentType: 1
-          }
-        ],
-        status: 1
+        text: formatAiGeneratedWorkItemComment(title, text)
       })
+    },
+    {
+      "api-version": config2.commentsApiVersion
     }
   );
 }
-async function updatePullRequestComment(config2, project, repository, pullRequestId, threadId, commentId, title, text) {
+async function updateWorkItemComment(config2, project, workItemId, commentId, title, text) {
+  await assertWorkItemCommentIsAiGenerated(config2, project, workItemId, commentId);
   return adoRequest(
     config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads/${threadId}/comments/${commentId}`,
+    `/${encodePathSegment(project)}/_apis/wit/workItems/${workItemId}/comments/${commentId}`,
     {
       method: "PATCH",
       body: JSON.stringify({
-        content: formatAiGeneratedPullRequestComment(title, text)
+        text: formatAiGeneratedWorkItemComment(title, text)
       })
-    }
-  );
-}
-async function getPullRequestDiffResult(config2, project, repository, pullRequestId, options = {}) {
-  const maxFiles = Math.min(options.maxFiles ?? 20, 100);
-  const maxPatchLines = Math.min(options.maxPatchLines ?? 400, 2e3);
-  const pullRequest = await getPullRequest(config2, project, repository, pullRequestId);
-  const sourceCommitId = pullRequest.lastMergeSourceCommit?.commitId;
-  const targetCommitId = pullRequest.lastMergeTargetCommit?.commitId;
-  if (!sourceCommitId || !targetCommitId) {
-    throw new Error("Pull request saknar commit-information f\xF6r diff. lastMergeSourceCommit och lastMergeTargetCommit kr\xE4vs.");
-  }
-  const diffResponse = await adoRequest(
-    config2,
-    `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/diffs/commits`,
-    void 0,
-    {
-      "$top": options.top ?? 200,
-      diffCommonCommit: "true",
-      baseVersion: targetCommitId,
-      baseVersionType: "commit",
-      targetVersion: sourceCommitId,
-      targetVersionType: "commit"
-    }
-  );
-  const files = await buildReviewDiffFiles(
-    config2,
-    project,
-    repository,
-    diffResponse.changes ?? [],
-    targetCommitId,
-    sourceCommitId,
-    maxFiles,
-    maxPatchLines
-  );
-  return {
-    pullRequest,
-    sourceCommitId,
-    targetCommitId,
-    diffSummary: {
-      allChangesIncluded: diffResponse.allChangesIncluded ?? false,
-      changeCounts: diffResponse.changeCounts ?? {},
-      commonCommit: diffResponse.commonCommit,
-      aheadCount: diffResponse.aheadCount,
-      behindCount: diffResponse.behindCount
     },
-    includedFileCount: files.length,
-    files
-  };
-}
-function resolvePluginRoot() {
-  const currentFile = fileURLToPath(import.meta.url);
-  const currentDir = path.dirname(currentFile);
-  const baseDirName = path.basename(currentDir).toLowerCase();
-  return baseDirName === "src" || baseDirName === "dist" ? path.dirname(currentDir) : currentDir;
-}
-function includesKnownPluginMarker(value) {
-  const normalized = value.toLowerCase();
-  return [
-    "exor-devops-onprem-mcp",
-    "devops-onprem-mcp",
-    "exor-devops-onprem",
-    "ado-onprem"
-  ].some((marker) => normalized.includes(marker));
-}
-function normalizePathForComparison(value) {
-  return path.resolve(value).replace(/\//g, "\\").toLowerCase();
-}
-function getUserConfigCandidates() {
-  const homeDir = os.homedir();
-  return [
-    path.join(homeDir, ".copilot", "mcp-config.json"),
-    path.join(homeDir, ".codex", "mcp-config.json"),
-    path.join(homeDir, ".claude", "mcp-config.json"),
-    path.join(homeDir, ".cursor", "mcp-config.json")
-  ];
-}
-function getClientConfigTargets() {
-  const homeDir = os.homedir();
-  return [
-    { clientName: "copilot", filePath: path.join(homeDir, ".copilot", "mcp-config.json") },
-    { clientName: "codex", filePath: path.join(homeDir, ".codex", "mcp-config.json") },
-    { clientName: "claude", filePath: path.join(homeDir, ".claude", "mcp-config.json") },
-    { clientName: "cursor", filePath: path.join(homeDir, ".cursor", "mcp-config.json") }
-  ];
-}
-function getSetupUserConfigTargets() {
-  return getClientConfigTargets().filter((target) => {
-    if (target.clientName === "copilot") {
-      return true;
+    {
+      "api-version": config2.commentsApiVersion
     }
-    return existsSync(path.dirname(target.filePath));
-  });
-}
-function getServerEntries(config2) {
-  const entries = Object.entries(config2.mcpServers ?? config2.servers ?? {});
-  return entries.map(([serverName, entry]) => ({ serverName, entry }));
-}
-function serverEntryMatchesPlugin(entry, pluginRoot) {
-  const normalizedPluginRoot = normalizePathForComparison(pluginRoot);
-  const values = [entry.command, ...entry.args ?? []].filter((value) => typeof value === "string");
-  return values.some((value) => {
-    const normalizedValue = value.replace(/^["']|["']$/g, "");
-    if (includesKnownPluginMarker(normalizedValue)) {
-      return true;
-    }
-    if (!path.isAbsolute(normalizedValue)) {
-      return false;
-    }
-    return normalizePathForComparison(normalizedValue).includes(normalizedPluginRoot);
-  });
-}
-function readJsonFileSync(filePath) {
-  const content = readFileSync(filePath, "utf8");
-  return JSON.parse(content);
-}
-function getMatchingServerEntry(config2, pluginRoot) {
-  const entries = getServerEntries(config2);
-  return entries.find(({ serverName }) => serverName === SERVER_NAME) ?? entries.find(({ entry }) => serverEntryMatchesPlugin(entry, pluginRoot)) ?? entries.find(({ serverName, entry }) => {
-    const values = [serverName, entry.command, ...entry.args ?? []].filter((value) => typeof value === "string").join(" ").toLowerCase();
-    const env = entry.env ?? {};
-    return (typeof env.ADO_BASE_URL === "string" || typeof env.ADO_DEFAULT_PROJECT === "string") && includesKnownPluginMarker(values);
-  });
-}
-function normalizeNonEmptyStringRecord(values) {
-  return Object.fromEntries(
-    Object.entries(values).filter(([, value]) => typeof value === "string" && value.trim().length > 0)
   );
 }
-function mergeStringRecords(...records) {
-  return records.reduce((accumulator, record2) => {
-    if (!record2) {
-      return accumulator;
+async function getWorkItemCodeLinks(config2, resolvedProject, workItemId, includeActivePullRequests = false) {
+  const workItem = await getWorkItem(config2, resolvedProject, workItemId, "relations");
+  const relations = workItem.relations ?? [];
+  const directCommitLinks = /* @__PURE__ */ new Map();
+  const pullRequestLinks = /* @__PURE__ */ new Map();
+  const invalidDirectCommitLinks = [];
+  for (const relation of relations) {
+    const parsed = parseGitArtifactUrl(relation.url);
+    if (!parsed) {
+      continue;
     }
-    return {
-      ...accumulator,
-      ...normalizeNonEmptyStringRecord(record2)
-    };
-  }, {});
-}
-function getWorkspaceConfigCandidatesSync(startDir) {
-  const candidates = [];
-  let currentDir = path.resolve(startDir);
-  while (true) {
-    candidates.push(path.join(currentDir, ".mcp.json"));
-    candidates.push(path.join(currentDir, "mcp-config.json"));
-    const parentDir = path.dirname(currentDir);
-    if (parentDir === currentDir) {
-      break;
-    }
-    currentDir = parentDir;
-  }
-  return candidates;
-}
-function readWorkspaceServerEnvSync(pluginRoot) {
-  const candidateRoots = [process.env.ADO_WORKSPACE_REPO_ROOT, process.env.INIT_CWD, process.cwd()].filter(
-    (value) => typeof value === "string" && value.trim().length > 0
-  );
-  for (const root of candidateRoots) {
-    for (const filePath of getWorkspaceConfigCandidatesSync(root)) {
-      if (!existsSync(filePath)) {
+    if (parsed.artifactType === "commit" && parsed.commitId) {
+      const normalizedCommitId = normalizeCommitId(parsed.commitId);
+      if (!isGitCommitId(normalizedCommitId)) {
+        invalidDirectCommitLinks.push({
+          relationName: relation.attributes?.name,
+          repositoryId: parsed.repositoryId,
+          commitId: parsed.commitId,
+          reason: "Ogiltigt commit-id i work item-relation."
+        });
         continue;
       }
-      try {
-        const config2 = readJsonFileSync(filePath);
-        const matchingEntry = getMatchingServerEntry(config2, pluginRoot);
-        if (matchingEntry?.entry.env) {
-          return normalizeStringRecord(matchingEntry.entry.env);
+      directCommitLinks.set(`${parsed.repositoryId}:${normalizedCommitId}`, {
+        repositoryId: parsed.repositoryId,
+        projectId: parsed.projectId,
+        commitId: normalizedCommitId,
+        relation
+      });
+    }
+    if (parsed.artifactType === "pullRequest") {
+      pullRequestLinks.set(`${parsed.repositoryId}:${parsed.pullRequestId}`, {
+        repositoryId: parsed.repositoryId,
+        projectId: parsed.projectId,
+        pullRequestId: parsed.pullRequestId,
+        relation
+      });
+    }
+  }
+  const pullRequestResults = await Promise.all(
+    [...pullRequestLinks.values()].map(async (link) => {
+      const pullRequest = await getPullRequest(config2, resolvedProject, link.repositoryId, link.pullRequestId);
+      const status = (pullRequest.status ?? "").toLowerCase();
+      const include = status === "completed" || includeActivePullRequests && status === "active";
+      const commitsResponse = include ? await adoRequest(
+        config2,
+        `/${encodePathSegment(resolvedProject)}/_apis/git/repositories/${encodePathSegment(link.repositoryId)}/pullRequests/${link.pullRequestId}/commits`,
+        void 0,
+        {
+          "$top": 200
         }
-      } catch (error2) {
-        console.error(`Kunde inte l\xE4sa workspace-konfig ${filePath}: ${truncate(String(error2))}`);
-      }
-    }
-  }
-  return void 0;
-}
-function readUserServerEnvSync(pluginRoot) {
-  for (const filePath of getUserConfigCandidates()) {
-    if (!existsSync(filePath)) {
-      continue;
-    }
-    try {
-      const config2 = readJsonFileSync(filePath);
-      const matchingEntry = getMatchingServerEntry(config2, pluginRoot);
-      if (matchingEntry?.entry.env) {
-        return normalizeStringRecord(matchingEntry.entry.env);
-      }
-    } catch (error2) {
-      console.error(`Kunde inte l\xE4sa lokal MCP-konfig ${filePath}: ${truncate(String(error2))}`);
-    }
-  }
-  return void 0;
-}
-async function readJsonFile(filePath) {
-  const content = await readFile(filePath, "utf8");
-  return JSON.parse(content);
-}
-function getPluginSettingsEntry(config2) {
-  return config2.pluginSettings?.[SERVER_NAME] ?? config2.plugins?.[SERVER_NAME];
-}
-function normalizeStringRecord(values) {
-  return Object.fromEntries(
-    Object.entries(values).filter(([, value]) => typeof value === "string")
-  );
-}
-function parseBooleanFlag(value, fallback) {
-  if (!value) {
-    return fallback;
-  }
-  const normalized = value.trim().toLowerCase();
-  if (["1", "true", "yes", "ja"].includes(normalized)) {
-    return true;
-  }
-  if (["0", "false", "no", "nej"].includes(normalized)) {
-    return false;
-  }
-  return fallback;
-}
-function escapeRegex2(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function jsonStringify(value) {
-  return `${JSON.stringify(value, null, 2)}
-`;
-}
-function isPlainObject3(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function normalizeJsonObject(value) {
-  return isPlainObject3(value) ? { ...value } : {};
-}
-async function readOptionalJsonObject(filePath) {
-  if (!existsSync(filePath)) {
-    return {};
-  }
-  const parsed = await readJsonFile(filePath);
-  if (!isPlainObject3(parsed)) {
-    throw new Error(`${filePath} inneh\xE5ller inte ett JSON-objekt.`);
-  }
-  return { ...parsed };
-}
-function buildSetupServerEnv(options) {
-  const env = {
-    ADO_BASE_URL: options.baseUrl,
-    ADO_API_VERSION: options.apiVersion,
-    ADO_COMMENTS_API_VERSION: options.commentsApiVersion
-  };
-  if (options.defaultProject) {
-    env.ADO_DEFAULT_PROJECT = options.defaultProject;
-  }
-  if (options.useDefaultCredentials) {
-    env.ADO_USE_DEFAULT_CREDENTIALS = "true";
-  }
-  return env;
-}
-function buildSetupEntryCommand(pluginRoot) {
-  const distEntry = path.join(pluginRoot, "dist", "index.js");
-  if (existsSync(distEntry)) {
-    return {
-      command: "node",
-      args: [distEntry]
-    };
-  }
-  return {
-    command: "node",
-    args: [path.join(pluginRoot, "node_modules", "tsx", "dist", "cli.mjs"), path.join(pluginRoot, "src", "index.ts")]
-  };
-}
-function buildRepoServerEntry(serverName, pluginRoot, options) {
-  const entryCommand = buildSetupEntryCommand(pluginRoot);
-  return {
-    type: "stdio",
-    command: entryCommand.command,
-    args: entryCommand.args,
-    env: buildSetupServerEnv(options)
-  };
-}
-function buildSetupUserServerEnv(options) {
-  const env = buildSetupServerEnv(options);
-  if (options.authHeader?.trim()) {
-    env.ADO_AUTH_HEADER = options.authHeader.trim();
-  } else if (options.pat?.trim()) {
-    env.ADO_PAT = options.pat.trim();
-  } else if (options.basicUsername?.trim()) {
-    env.ADO_BASIC_USERNAME = options.basicUsername.trim();
-    if (typeof options.basicPassword === "string") {
-      env.ADO_BASIC_PASSWORD = options.basicPassword;
-    }
-  }
-  return env;
-}
-function buildUserServerEntry(serverName, pluginRoot, options) {
-  const entryCommand = buildSetupEntryCommand(pluginRoot);
-  return {
-    type: "stdio",
-    command: entryCommand.command,
-    args: entryCommand.args,
-    env: buildSetupUserServerEnv(options)
-  };
-}
-function resolveServerContainerProperty(config2) {
-  return isPlainObject3(config2.servers) || !isPlainObject3(config2.mcpServers) ? "servers" : "mcpServers";
-}
-function getManagedAgentGuideText(serverName) {
-  return [
-    MANAGED_AGENT_GUIDE_START,
-    "## Azure DevOps Onprem MCP",
-    "",
-    `Det finns en repo-lokal MCP-server i \`.mcp.json\` med servernamnet \`${serverName}\`.`,
-    "",
-    "Om `/devops`-skillen finns tillg\xE4nglig ska du anv\xE4nda den f\xF6r Azure DevOps-uppgifter.",
-    "",
-    "N\xE4r du beh\xF6ver l\xE4sa eller kommentera work items, buggar, pull requests, repositories eller builds i Azure DevOps ska du i f\xF6rsta hand anv\xE4nda den konfigurerade MCP-servern i st\xE4llet f\xF6r r\xE5 PowerShell eller direkta REST-anrop.",
-    "",
-    "N\xE4r anv\xE4ndaren ber om PR-kodgranskning med publicering ska du alltid posta exakt en sammanfattande PR-kommentar via MCP-verktyget `ado_add_pull_request_comment`, om inte anv\xE4ndaren uttryckligen ber om endast analys utan kommentar.",
-    "",
-    "Anv\xE4nd inte andra verktyg f\xF6r PR-kommentarer n\xE4r MCP-verktyget finns tillg\xE4ngligt.",
-    "",
-    "Anv\xE4nd bara PowerShell eller manuella HTTP-anrop om MCP-servern saknar st\xF6d f\xF6r operationen eller om servern inte \xE4r tillg\xE4nglig.",
-    MANAGED_AGENT_GUIDE_END,
-    ""
-  ].join("\n");
-}
-function upsertManagedBlock(content, block, startMarker, endMarker) {
-  const trimmedContent = content?.trimEnd() ?? "";
-  const pattern = new RegExp(`${escapeRegex2(startMarker)}[\\s\\S]*?${escapeRegex2(endMarker)}\\s*`, "m");
-  if (trimmedContent.length === 0) {
-    return block;
-  }
-  if (pattern.test(trimmedContent)) {
-    return `${trimmedContent.replace(pattern, block.trimEnd())}
-`;
-  }
-  return `${trimmedContent}
-
-${block}`;
-}
-async function readRepoServerEnv(pluginRoot, repoRoot) {
-  const candidatePaths = [path.join(repoRoot, ".mcp.json"), path.join(repoRoot, "mcp-config.json")];
-  for (const filePath of candidatePaths) {
-    if (!existsSync(filePath)) {
-      continue;
-    }
-    try {
-      const config2 = await readJsonFile(filePath);
-      const matchingEntry = getServerEntries(config2).find(({ entry }) => serverEntryMatchesPlugin(entry, pluginRoot));
-      if (matchingEntry?.entry.env) {
-        return matchingEntry.entry.env;
-      }
-    } catch (error2) {
-      console.error(`Kunde inte l\xE4sa repo-konfig ${filePath}: ${truncate(String(error2))}`);
-    }
-  }
-  return void 0;
-}
-async function readLocalAutomationSettings(pluginRoot, repoRoot) {
-  for (const filePath of getUserConfigCandidates()) {
-    if (!existsSync(filePath)) {
-      continue;
-    }
-    try {
-      const config2 = await readJsonFile(filePath);
-      const matchingEntry = getServerEntries(config2).find(({ entry }) => serverEntryMatchesPlugin(entry, pluginRoot));
-      const pluginSettings = getPluginSettingsEntry(config2);
-      const automaticCodeReviewPR = matchingEntry?.entry.automaticCodeReviewPR === true || pluginSettings?.automaticCodeReviewPR === true;
-      const automaticCodeReviewPRCommand = asString(matchingEntry?.entry.automaticCodeReviewPRCommand) ?? asString(pluginSettings?.automaticCodeReviewPRCommand);
-      if (!matchingEntry && !pluginSettings) {
-        continue;
-      }
-      const entryEnv = matchingEntry?.entry.env ? normalizeStringRecord(matchingEntry.entry.env) : void 0;
-      const processEnv = normalizeStringRecord(
-        Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("ADO_")))
-      );
-      const env = entryEnv ?? (repoRoot ? await readRepoServerEnv(pluginRoot, repoRoot) : void 0) ?? processEnv;
-      if (!env.ADO_BASE_URL) {
-        continue;
-      }
-      if (!matchingEntry) {
-        return {
-          automaticCodeReviewPR,
-          automaticCodeReviewPRCommand,
-          serverName: SERVER_NAME,
-          configFilePath: filePath,
-          env
-        };
-      }
+      ) : [];
+      const commits = Array.isArray(commitsResponse) ? commitsResponse : commitsResponse.value ?? [];
+      const reviewCommitIds = include ? collectPullRequestReviewCommitIds(pullRequest, commits) : [];
       return {
-        automaticCodeReviewPR,
-        automaticCodeReviewPRCommand,
-        serverName: matchingEntry.serverName,
-        configFilePath: filePath,
-        env
+        include,
+        status,
+        relationName: link.relation.attributes?.name,
+        repositoryId: link.repositoryId,
+        sortTimestamp: getPullRequestSortTimestamp(pullRequest),
+        reviewCommitIds,
+        deduplicationKeys: include ? getPullRequestDeduplicationKeys(pullRequest, reviewCommitIds) : [],
+        pullRequest: mapPullRequest(pullRequest),
+        commits: commits.map((commit) => ({
+          commitId: commit.commitId,
+          comment: commit.comment,
+          author: commit.author,
+          committer: commit.committer,
+          remoteUrl: commit.remoteUrl,
+          url: commit.url
+        }))
       };
-    } catch (error2) {
-      console.error(`Kunde inte l\xE4sa lokal MCP-konfig ${filePath}: ${truncate(String(error2))}`);
+    })
+  );
+  const deduplicationRepresentatives = /* @__PURE__ */ new Map();
+  const coveredCommitIds = /* @__PURE__ */ new Map();
+  const duplicatePullRequests = [];
+  const completedPullRequestResults = pullRequestResults.filter((item) => item.include);
+  const optimizedPullRequestResults = completedPullRequestResults.sort((left, right) => {
+    if (right.sortTimestamp !== left.sortTimestamp) {
+      return right.sortTimestamp - left.sortTimestamp;
     }
-  }
-  return void 0;
+    return (right.pullRequest.id ?? 0) - (left.pullRequest.id ?? 0);
+  }).filter((item) => {
+    const matchedBy = item.deduplicationKeys.filter((key) => deduplicationRepresentatives.has(key));
+    if (matchedBy.length === 0) {
+      for (const key of item.deduplicationKeys) {
+        deduplicationRepresentatives.set(key, {
+          pullRequestId: item.pullRequest.id,
+          title: item.pullRequest.title
+        });
+      }
+      for (const commitId of item.reviewCommitIds) {
+        const existingPullRequestIds = coveredCommitIds.get(commitId) ?? [];
+        coveredCommitIds.set(
+          commitId,
+          item.pullRequest.id ? [.../* @__PURE__ */ new Set([...existingPullRequestIds, item.pullRequest.id])] : existingPullRequestIds
+        );
+      }
+      return true;
+    }
+    const representative = deduplicationRepresentatives.get(matchedBy[0]);
+    duplicatePullRequests.push({
+      relationName: item.relationName,
+      repositoryId: item.repositoryId,
+      pullRequestId: item.pullRequest.id,
+      title: item.pullRequest.title,
+      status: item.status,
+      duplicateOfPullRequestId: representative?.pullRequestId,
+      duplicateOfTitle: representative?.title,
+      matchedBy
+    });
+    return false;
+  });
+  const directCommitLinksToReview = [...directCommitLinks.values()];
+  const skippedDirectCommits = directCommitLinksToReview.filter((link) => coveredCommitIds.has(link.commitId)).map((link) => ({
+    relationName: link.relation.attributes?.name,
+    repositoryId: link.repositoryId,
+    commitId: link.commitId,
+    coveredByPullRequestIds: coveredCommitIds.get(link.commitId) ?? [],
+    reason: "Commiten t\xE4cks redan av en vald pull request."
+  }));
+  const directCommitResults = await Promise.all(
+    directCommitLinksToReview.filter((link) => !coveredCommitIds.has(link.commitId)).map(async (link) => {
+      const commit = await getCommit(config2, resolvedProject, link.repositoryId, link.commitId);
+      return {
+        relationName: link.relation.attributes?.name,
+        repositoryId: link.repositoryId,
+        commitId: commit.commitId,
+        comment: commit.comment,
+        author: commit.author,
+        committer: commit.committer,
+        parents: commit.parents ?? [],
+        remoteUrl: commit.remoteUrl,
+        url: commit.url
+      };
+    })
+  );
+  return {
+    workItem: mapWorkItem(workItem, true),
+    optimization: {
+      completedPullRequestsBeforeDeduplication: completedPullRequestResults.length,
+      completedPullRequestsAfterDeduplication: optimizedPullRequestResults.length,
+      duplicatePullRequestsSkipped: duplicatePullRequests.length,
+      directCommitsBeforeDeduplication: directCommitLinks.size,
+      directCommitsAfterDeduplication: directCommitResults.length,
+      directCommitsSkippedBecauseCoveredByPullRequest: skippedDirectCommits.length,
+      directCommitsSkippedBecauseInvalidRelation: invalidDirectCommitLinks.length
+    },
+    completedPullRequests: optimizedPullRequestResults.map((item) => ({
+      relationName: item.relationName,
+      repositoryId: item.repositoryId,
+      pullRequest: item.pullRequest,
+      commits: item.commits,
+      reviewCommitIds: item.reviewCommitIds
+    })),
+    skippedPullRequests: pullRequestResults.filter((item) => !item.include).map((item) => ({
+      relationName: item.relationName,
+      repositoryId: item.repositoryId,
+      pullRequestId: item.pullRequest.id,
+      title: item.pullRequest.title,
+      status: item.status
+    })),
+    duplicatePullRequests,
+    directCommits: directCommitResults,
+    skippedDirectCommits: [...skippedDirectCommits, ...invalidDirectCommitLinks]
+  };
 }
+
+// src/cli/setup.ts
+import { execFile as execFile2 } from "node:child_process";
+import { existsSync as existsSync2 } from "node:fs";
+import { mkdir, readFile as readFile2, writeFile } from "node:fs/promises";
+import path2 from "node:path";
+import { createInterface } from "node:readline/promises";
+import { stdin as input, stdout as output } from "node:process";
+import { promisify as promisify2 } from "node:util";
+var execFileAsync2 = promisify2(execFile2);
 async function runGitCommand(args, cwd) {
-  const { stdout } = await execFileAsync("git", args, {
+  const { stdout } = await execFileAsync2("git", args, {
     cwd,
     env: process.env,
     maxBuffer: 1024 * 1024
@@ -17851,82 +17852,98 @@ async function resolveGitRepoRoot(startDir) {
     return void 0;
   }
 }
-async function resolveWorkspaceRepoRoot() {
-  const candidates = [
-    process.env.ADO_WORKSPACE_REPO_ROOT,
-    process.env.INIT_CWD,
-    process.cwd()
-  ].filter((value) => typeof value === "string" && value.trim().length > 0);
-  for (const candidate of candidates) {
-    const repoRoot = await resolveGitRepoRoot(candidate);
-    if (repoRoot) {
-      return repoRoot;
-    }
+function buildSetupServerEnv(options) {
+  const env = {
+    ADO_BASE_URL: options.baseUrl
+  };
+  if (options.defaultProject) {
+    env.ADO_DEFAULT_PROJECT = options.defaultProject;
   }
-  return void 0;
+  if (options.apiVersion && options.apiVersion !== DEFAULT_API_VERSION) {
+    env.ADO_API_VERSION = options.apiVersion;
+  }
+  return env;
 }
-function getManagedHookPath(repoRoot) {
-  return path.join(repoRoot, ".git", "hooks", "pre-push");
+function buildSetupEntryCommand(pluginRoot) {
+  const distEntry = path2.join(pluginRoot, "dist", "index.js");
+  const sourceEntry = path2.join(pluginRoot, "src", "index.ts");
+  if (existsSync2(distEntry)) {
+    return {
+      command: "node",
+      args: [distEntry]
+    };
+  }
+  return {
+    command: "npx",
+    args: ["tsx", sourceEntry]
+  };
 }
-function buildManagedHookScript(pluginRoot) {
-  const nodePath = process.execPath.replace(/\\/g, "/");
-  const entryCommand = buildSetupEntryCommand(pluginRoot);
-  const entryArgs = entryCommand.args.map((arg) => `"${arg.replace(/\\/g, "/")}"`).join(" ");
-  return `#!/bin/sh
-${MANAGED_HOOK_MARKER}
-REMOTE_NAME="$1"
-REMOTE_URL="$2"
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
-CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
-CURRENT_COMMIT=$(git rev-parse HEAD 2>/dev/null)
-if [ -z "$REPO_ROOT" ] || [ -z "$CURRENT_BRANCH" ] || [ "$CURRENT_BRANCH" = "HEAD" ] || [ -z "$CURRENT_COMMIT" ]; then
-  exit 0
-fi
-"${nodePath}" ${entryArgs} auto-review-trigger --repo-root "$REPO_ROOT" --branch "$CURRENT_BRANCH" --commit "$CURRENT_COMMIT" --remote-name "$REMOTE_NAME" --remote-url "$REMOTE_URL" >/dev/null 2>&1 &
-exit 0
+function buildRepoServerEntry(serverName, pluginRoot, options) {
+  const entry = buildSetupEntryCommand(pluginRoot);
+  return {
+    type: "stdio",
+    command: entry.command,
+    args: entry.args,
+    env: buildSetupServerEnv(options)
+  };
+}
+function buildSetupUserServerEnv(options) {
+  const env = {
+    ADO_BASE_URL: options.baseUrl
+  };
+  if (options.defaultProject) {
+    env.ADO_DEFAULT_PROJECT = options.defaultProject;
+  }
+  if (options.useDefaultCredentials) {
+    env.ADO_USE_DEFAULT_CREDENTIALS = "true";
+  }
+  return env;
+}
+function buildUserServerEntry(serverName, pluginRoot, options) {
+  const entry = buildSetupEntryCommand(pluginRoot);
+  return {
+    type: "stdio",
+    command: entry.command,
+    args: entry.args,
+    env: buildSetupUserServerEnv(options)
+  };
+}
+function getManagedAgentGuideText(serverName) {
+  return [
+    MANAGED_AGENT_GUIDE_START,
+    "## Azure DevOps on-prem",
+    "",
+    `- Anv\xE4nd MCP-servern \`${serverName}\` f\xF6r Azure DevOps Server / TFS on-prem.`,
+    "- L\xE4s i f\xF6rsta hand work items, PR:er, diffar, commits och builds via MCP-verktygen.",
+    "- Till\xE5tna skrivoperationer \xE4r endast work item-kommentarer och PR-kommentarer.",
+    "- \xC4ndra inte work item-status eller f\xE4lt via MCP.",
+    "- Godk\xE4nn, avb\xF6j eller merga inte pull requests via MCP.",
+    "- N\xE4r PR-kodgranskning efterfr\xE5gas ska resultatet postas som en sammanfattande kommentar i PR:n.",
+    "- N\xE4r kodgranskning utg\xE5r fr\xE5n ett work item ska associerade completed PR:er/commits hittas och sammanfattningen postas som kommentar i \xE4rendet.",
+    "- H\xE5ll AI-kommentarer korta, konkreta och p\xE5 samma spr\xE5k som underlaget.",
+    "- Svenska tecken (\xE5, \xE4, \xF6) ska bevaras n\xE4r texten \xE4r p\xE5 svenska.",
+    MANAGED_AGENT_GUIDE_END
+  ].join("\n");
+}
+function upsertManagedBlock(content, block, startMarker, endMarker) {
+  const normalized = (content ?? "").trim();
+  const pattern = new RegExp(`${startMarker}[\\s\\S]*?${endMarker}`, "g");
+  if (pattern.test(normalized)) {
+    return normalized.replace(pattern, block).trimEnd() + "\n";
+  }
+  if (normalized.length === 0) {
+    return `${block}
+`;
+  }
+  return `${normalized}
+
+${block}
 `;
 }
-async function syncManagedHook(repoRoot, pluginRoot, enabled) {
-  const hookPath = getManagedHookPath(repoRoot);
-  const hookDir = path.dirname(hookPath);
-  await mkdir(hookDir, { recursive: true });
-  if (!enabled) {
-    if (!existsSync(hookPath)) {
-      return;
-    }
-    const currentContent2 = await readFile(hookPath, "utf8");
-    if (currentContent2.includes(MANAGED_HOOK_MARKER)) {
-      await rm(hookPath, { force: true });
-    }
-    return;
-  }
-  const nextContent = buildManagedHookScript(pluginRoot);
-  const currentContent = existsSync(hookPath) ? await readFile(hookPath, "utf8") : void 0;
-  if (currentContent === nextContent) {
-    return;
-  }
-  if (currentContent && !currentContent.includes(MANAGED_HOOK_MARKER)) {
-    throw new Error(`Git-hook finns redan i ${hookPath}. Pluginet skriver inte \xF6ver en befintlig anv\xE4ndarhook.`);
-  }
-  await writeFile(hookPath, nextContent, "utf8");
-  await chmod(hookPath, 493).catch(() => void 0);
-}
-async function maybeSyncAutoReviewHook() {
-  const pluginRoot = resolvePluginRoot();
-  const repoRoot = await resolveWorkspaceRepoRoot();
-  if (!repoRoot) {
-    return;
-  }
-  const settings = await readLocalAutomationSettings(pluginRoot, repoRoot);
-  if (!settings) {
-    return;
-  }
-  await syncManagedHook(repoRoot, pluginRoot, settings.automaticCodeReviewPR);
-}
 async function resolveSetupRepoRoot(explicitRepoRoot, pluginRoot) {
-  const candidate = explicitRepoRoot ? path.resolve(explicitRepoRoot) : process.cwd();
+  const candidate = explicitRepoRoot ? path2.resolve(explicitRepoRoot) : process.cwd();
   const gitRepoRoot = await resolveGitRepoRoot(candidate);
-  const repoRoot = gitRepoRoot ? path.resolve(gitRepoRoot) : candidate;
+  const repoRoot = gitRepoRoot ? path2.resolve(gitRepoRoot) : candidate;
   if (!explicitRepoRoot && normalizePathForComparison(repoRoot) === normalizePathForComparison(pluginRoot)) {
     throw new Error("Setup k\xF6rdes i plugin-repot. K\xF6r kommandot fr\xE5n m\xE5lrepoet eller ange --repo-root.");
   }
@@ -17937,145 +17954,132 @@ async function promptSetupValue(question, defaultValue) {
   if (!canPrompt) {
     return defaultValue;
   }
-  const readline = createInterface({ input, output });
+  const rl = createInterface({ input, output });
   try {
-    const suffix = defaultValue ? ` [${defaultValue}]` : "";
-    const answer = await readline.question(`${question}${suffix}: `);
+    const promptText = defaultValue ? `${question} [${defaultValue}]: ` : `${question}: `;
+    const answer = await rl.question(promptText);
     const trimmed = answer.trim();
-    return trimmed || defaultValue;
+    return trimmed.length > 0 ? trimmed : defaultValue;
   } finally {
-    readline.close();
+    rl.close();
   }
 }
 async function resolveSetupValue(value, question, defaultValue) {
-  const trimmed = value?.trim();
-  if (trimmed) {
-    return trimmed;
+  if (value !== void 0 && value.trim().length > 0) {
+    return value.trim();
   }
-  return (await promptSetupValue(question, defaultValue))?.trim();
+  return promptSetupValue(question, defaultValue);
 }
 async function resolveSetupOptions(parsedArgs, pluginRoot, repoRoot) {
-  const existingEnv = await readRepoServerEnv(pluginRoot, repoRoot) ?? {};
-  const resolvedBaseUrl = await resolveSetupValue(
-    parsedArgs.get("ado-base-url") || process.env.ADO_BASE_URL || existingEnv.ADO_BASE_URL,
-    "ADO_BASE_URL",
-    existingEnv.ADO_BASE_URL
+  const serverName = parsedArgs.get("server-name")?.trim() || SERVER_NAME;
+  const baseUrlCandidate = parsedArgs.get("base-url") ?? process.env.ADO_BASE_URL;
+  const baseUrl = await resolveSetupValue(
+    baseUrlCandidate,
+    "Ange Azure DevOps collection-URL (t.ex. http://tfs.company.local:8080/tfs/DefaultCollection)"
   );
-  if (!resolvedBaseUrl) {
-    throw new Error("ADO_BASE_URL saknas. Ange --ado-base-url, s\xE4tt ADO_BASE_URL eller k\xF6r setup interaktivt i en terminal.");
+  if (!baseUrl) {
+    throw new Error("Base URL kr\xE4vs f\xF6r setup.");
   }
-  const resolvedApiVersion = parsedArgs.get("ado-api-version")?.trim() || process.env.ADO_API_VERSION?.trim() || existingEnv.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
-  const authSources = [
-    parsedArgs.get("ado-auth-header")?.trim() || process.env.ADO_AUTH_HEADER?.trim() || existingEnv.ADO_AUTH_HEADER?.trim(),
-    parsedArgs.get("ado-pat")?.trim() || process.env.ADO_PAT?.trim() || existingEnv.ADO_PAT?.trim(),
-    parsedArgs.get("ado-basic-username")?.trim() || process.env.ADO_BASIC_USERNAME?.trim() || existingEnv.ADO_BASIC_USERNAME?.trim(),
-    parseBooleanFlag(parsedArgs.get("ado-use-default-credentials") ?? process.env.ADO_USE_DEFAULT_CREDENTIALS, process.platform === "win32") ? "windows" : void 0
-  ].filter((value) => typeof value === "string" && value.length > 0);
-  if (authSources.length === 0 && process.platform !== "win32") {
-    throw new Error(
-      "Ingen autentisering hittades. Ange till exempel --ado-use-default-credentials true, --ado-pat eller --ado-auth-header."
-    );
-  }
+  const defaultProjectCandidate = parsedArgs.get("default-project") ?? process.env.ADO_DEFAULT_PROJECT;
+  const defaultProject = await resolveSetupValue(
+    defaultProjectCandidate,
+    "Ange standardprojekt i Azure DevOps (valfritt, enter f\xF6r att hoppa \xF6ver)"
+  );
+  const apiVersion = parsedArgs.get("api-version")?.trim() || process.env.ADO_API_VERSION?.trim() || DEFAULT_API_VERSION;
+  const commentsApiVersion = parsedArgs.get("comments-api-version")?.trim() || process.env.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`;
+  const useDefaultCredentialsFlag = parsedArgs.get("use-default-credentials") ?? process.env.ADO_USE_DEFAULT_CREDENTIALS;
+  const useDefaultCredentials = parseBooleanFlag(useDefaultCredentialsFlag, process.platform === "win32");
+  const writeUserConfigFlag = parsedArgs.get("write-user-config");
+  const writeUserConfig = parseBooleanFlag(writeUserConfigFlag, true);
   return {
     repoRoot,
-    serverName: parsedArgs.get("server-name")?.trim() || SERVER_NAME,
-    baseUrl: resolvedBaseUrl,
-    defaultProject: await resolveSetupValue(
-      parsedArgs.get("ado-default-project") || process.env.ADO_DEFAULT_PROJECT || existingEnv.ADO_DEFAULT_PROJECT,
-      "ADO_DEFAULT_PROJECT (valfritt)",
-      existingEnv.ADO_DEFAULT_PROJECT
-    ) || void 0,
-    apiVersion: resolvedApiVersion,
-    commentsApiVersion: parsedArgs.get("ado-comments-api-version")?.trim() || process.env.ADO_COMMENTS_API_VERSION?.trim() || existingEnv.ADO_COMMENTS_API_VERSION?.trim() || `${resolvedApiVersion}-preview.3`,
-    useDefaultCredentials: parseBooleanFlag(
-      parsedArgs.get("ado-use-default-credentials") ?? process.env.ADO_USE_DEFAULT_CREDENTIALS ?? existingEnv.ADO_USE_DEFAULT_CREDENTIALS,
-      process.platform === "win32"
-    ),
-    pat: parsedArgs.get("ado-pat")?.trim() || process.env.ADO_PAT?.trim() || existingEnv.ADO_PAT?.trim() || void 0,
-    basicUsername: parsedArgs.get("ado-basic-username")?.trim() || process.env.ADO_BASIC_USERNAME?.trim() || existingEnv.ADO_BASIC_USERNAME?.trim() || void 0,
-    basicPassword: parsedArgs.get("ado-basic-password") ?? process.env.ADO_BASIC_PASSWORD ?? existingEnv.ADO_BASIC_PASSWORD ?? void 0,
-    authHeader: parsedArgs.get("ado-auth-header")?.trim() || process.env.ADO_AUTH_HEADER?.trim() || existingEnv.ADO_AUTH_HEADER?.trim() || void 0,
-    writeUserConfig: parseBooleanFlag(parsedArgs.get("write-user-config"), true)
+    serverName,
+    baseUrl,
+    defaultProject: defaultProject || void 0,
+    apiVersion,
+    commentsApiVersion,
+    useDefaultCredentials,
+    pat: parsedArgs.get("pat") ?? process.env.ADO_PAT,
+    basicUsername: parsedArgs.get("basic-username") ?? process.env.ADO_BASIC_USERNAME,
+    basicPassword: parsedArgs.get("basic-password") ?? process.env.ADO_BASIC_PASSWORD,
+    authHeader: parsedArgs.get("auth-header") ?? process.env.ADO_AUTH_HEADER,
+    writeUserConfig
   };
 }
 async function writeSetupRepoConfig(pluginRoot, options) {
-  const filePath = path.join(options.repoRoot, ".mcp.json");
-  const config2 = await readOptionalJsonObject(filePath);
-  const targetProperty = resolveServerContainerProperty(config2);
-  const existingServers = normalizeJsonObject(config2[targetProperty]);
+  const repoConfigPath = path2.join(options.repoRoot, ".mcp.json");
+  const existingConfig = await readOptionalJsonObject(repoConfigPath);
+  const containerProperty = resolveServerContainerProperty(existingConfig);
+  const currentServers = existingConfig[containerProperty] ?? {};
   const nextConfig = {
-    ...config2,
-    inputs: Array.isArray(config2.inputs) ? config2.inputs : [],
-    [targetProperty]: {
-      ...existingServers,
+    ...existingConfig,
+    [containerProperty]: {
+      ...currentServers,
       [options.serverName]: buildRepoServerEntry(options.serverName, pluginRoot, options)
     }
   };
-  await writeFile(filePath, jsonStringify(nextConfig), "utf8");
-  return filePath;
+  await writeFile(repoConfigPath, `${jsonStringify(nextConfig)}
+`, "utf8");
+  return repoConfigPath;
 }
 async function writeSetupUserConfigs(pluginRoot, options) {
-  const results = [];
-  const pluginSettingsKey = SERVER_NAME;
-  for (const target of getSetupUserConfigTargets()) {
-    const directoryPath = path.dirname(target.filePath);
-    await mkdir(directoryPath, { recursive: true });
-    const config2 = await readOptionalJsonObject(target.filePath);
-    const targetProperty = resolveServerContainerProperty(config2);
-    const existingServers = normalizeJsonObject(config2[targetProperty]);
-    const pluginSettings = normalizeJsonObject(config2.pluginSettings);
-    const currentSettings = normalizeJsonObject(pluginSettings[pluginSettingsKey]);
-    const nextConfig = {
-      ...config2,
-      [targetProperty]: {
-        ...existingServers,
-        [options.serverName]: buildUserServerEntry(options.serverName, pluginRoot, options)
-      },
-      pluginSettings: {
-        ...pluginSettings,
-        [pluginSettingsKey]: {
-          ...currentSettings,
-          automaticCodeReviewPR: currentSettings.automaticCodeReviewPR === true
+  const writtenPaths = [];
+  const targets = getSetupUserConfigTargets();
+  for (const targetPath of targets) {
+    try {
+      await mkdir(path2.dirname(targetPath), { recursive: true });
+      const existingConfig = await readOptionalJsonObject(targetPath);
+      const containerProperty = resolveServerContainerProperty(existingConfig);
+      const currentServers = existingConfig[containerProperty] ?? {};
+      const nextConfig = {
+        ...existingConfig,
+        [containerProperty]: {
+          ...currentServers,
+          [options.serverName]: buildUserServerEntry(options.serverName, pluginRoot, options)
         }
-      }
-    };
-    await writeFile(target.filePath, jsonStringify(nextConfig), "utf8");
-    results.push(target);
+      };
+      await writeFile(targetPath, `${jsonStringify(nextConfig)}
+`, "utf8");
+      writtenPaths.push(targetPath);
+    } catch {
+    }
   }
-  const settings = await readLocalAutomationSettings(pluginRoot, options.repoRoot);
-  if (settings) {
-    await syncManagedHook(options.repoRoot, pluginRoot, settings.automaticCodeReviewPR);
-  }
-  return results;
+  return writtenPaths;
 }
 async function writeSetupAgentGuide(repoRoot, serverName) {
-  const filePath = path.join(repoRoot, "AGENTS.md");
-  const currentContent = existsSync(filePath) ? await readFile(filePath, "utf8") : void 0;
+  const guidePath = path2.join(repoRoot, "AGENTS.md");
+  let existingContent;
+  if (existsSync2(guidePath)) {
+    existingContent = await readFile2(guidePath, "utf8");
+  }
   const nextContent = upsertManagedBlock(
-    currentContent,
+    existingContent,
     getManagedAgentGuideText(serverName),
     MANAGED_AGENT_GUIDE_START,
     MANAGED_AGENT_GUIDE_END
   );
-  await writeFile(filePath, nextContent, "utf8");
-  return filePath;
+  await writeFile(guidePath, nextContent, "utf8");
+  return guidePath;
 }
 async function runSetupCommand(parsedArgs) {
   const pluginRoot = resolvePluginRoot();
   const repoRoot = await resolveSetupRepoRoot(parsedArgs.get("repo-root"), pluginRoot);
   const options = await resolveSetupOptions(parsedArgs, pluginRoot, repoRoot);
   const repoConfigPath = await writeSetupRepoConfig(pluginRoot, options);
-  const agentGuidePath = await writeSetupAgentGuide(options.repoRoot, options.serverName);
-  const userConfigFiles = options.writeUserConfig ? await writeSetupUserConfigs(pluginRoot, options) : [];
+  const guidePath = await writeSetupAgentGuide(repoRoot, options.serverName);
+  const userConfigPaths = options.writeUserConfig ? await writeSetupUserConfigs(pluginRoot, options) : [];
   const lines = [
-    "Setup klart.",
-    `Repo-konfig: ${repoConfigPath}`,
-    `Agent-instruktioner: ${agentGuidePath}`,
-    options.writeUserConfig && userConfigFiles.length > 0 ? `Klientkonfig: ${userConfigFiles.map((entry) => `${entry.clientName}=${entry.filePath}`).join(", ")}` : options.writeUserConfig ? "Klientkonfig: inga k\xE4nda agentmappar hittades under hemkatalogen." : "Klientkonfig: hoppades \xF6ver. Anv\xE4nd exempel-filen om du vill l\xE4gga till lokal auto-review-config.",
-    options.authHeader || options.pat || options.basicUsername ? "Obs: autentiseringshemligheter skrevs inte till repoets .mcp.json. L\xE4gg dem i anv\xE4ndarens milj\xF6variabler eller lokal klientkonfig vid behov." : void 0
+    `Setup slutf\xF6rd f\xF6r ${options.serverName}:`,
+    `- Repo-konfig: ${repoConfigPath}`,
+    `- Agentguide: ${guidePath}`,
+    userConfigPaths.length > 0 ? `- Skrev anv\xE4ndarkonfig till:
+  ${userConfigPaths.join("\n  ")}` : void 0
   ];
   console.log(lines.filter((line) => typeof line === "string").join("\n"));
 }
+
+// src/cli/autoReview.ts
+var execFileAsync3 = promisify3(execFile3);
 function normalizeRemoteIdentity(value) {
   if (!value) {
     return void 0;
@@ -18091,12 +18095,14 @@ async function resolveRepositoryForWorkspace(config2, project, repoRoot) {
   );
   const repositories = repositoriesResponse.value ?? [];
   if (normalizedRemoteUrl) {
-    const exactMatch = repositories.find((repository) => normalizeRemoteIdentity(repository.remoteUrl) === normalizedRemoteUrl);
+    const exactMatch = repositories.find(
+      (repository) => normalizeRemoteIdentity(repository.remoteUrl) === normalizedRemoteUrl
+    );
     if (exactMatch) {
       return exactMatch;
     }
   }
-  const repoNameFromFolder = path.basename(repoRoot).toLowerCase();
+  const repoNameFromFolder = path3.basename(repoRoot).toLowerCase();
   const nameMatch = repositories.find((repository) => repository.name?.trim().toLowerCase() === repoNameFromFolder);
   if (nameMatch) {
     return nameMatch;
@@ -18104,11 +18110,11 @@ async function resolveRepositoryForWorkspace(config2, project, repoRoot) {
   throw new Error("Kunde inte matcha lokalt git-repo mot repository i Azure DevOps.");
 }
 function getAutoReviewStatePath(repoRoot) {
-  return path.join(repoRoot, ".git", "ado-auto-review-state.json");
+  return path3.join(repoRoot, ".git", "ado-auto-review-state.json");
 }
 async function readAutoReviewState(repoRoot) {
   const statePath = getAutoReviewStatePath(repoRoot);
-  if (!existsSync(statePath)) {
+  if (!existsSync3(statePath)) {
     return {};
   }
   try {
@@ -18118,7 +18124,7 @@ async function readAutoReviewState(repoRoot) {
   }
 }
 async function writeAutoReviewState(repoRoot, state) {
-  await writeFile(getAutoReviewStatePath(repoRoot), JSON.stringify(state, null, 2), "utf8");
+  await writeFile2(getAutoReviewStatePath(repoRoot), JSON.stringify(state, null, 2), "utf8");
 }
 function buildPullRequestReviewPrompt(params) {
   const fileSections = params.diff.files.map((file) => {
@@ -18166,114 +18172,159 @@ ${patch}`;
   ].join("\n");
 }
 async function runConfiguredReviewCommand(command, prompt, repoRoot) {
-  const tempDir = await mkdir(path.join(os.tmpdir(), "ado-auto-review"), { recursive: true }).then(
-    () => path.join(os.tmpdir(), "ado-auto-review")
+  const tempDir = await mkdir2(path3.join(os2.tmpdir(), "ado-auto-review"), { recursive: true }).then(
+    () => path3.join(os2.tmpdir(), "ado-auto-review")
   );
-  const promptFile = path.join(tempDir, `prompt-${process.pid}-${Date.now()}.txt`);
-  const outputFile = path.join(tempDir, `output-${process.pid}-${Date.now()}.txt`);
-  await writeFile(promptFile, prompt, "utf8");
-  await writeFile(outputFile, "", "utf8");
+  const promptFile = path3.join(tempDir, `prompt-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`);
+  await writeFile2(promptFile, prompt, "utf8");
   try {
-    await execFileAsync("cmd.exe", ["/d", "/s", "/c", command], {
+    const isWindows = process.platform === "win32";
+    const shell = isWindows ? "powershell.exe" : "bash";
+    const shellArgs = isWindows ? [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$env:ADO_REVIEW_PROMPT_FILE='${promptFile.replace(/'/g, "''")}'; & ${command}`
+    ] : ["-lc", `ADO_REVIEW_PROMPT_FILE='${promptFile}' ${command}`];
+    const { stdout } = await execFileAsync3(shell, shellArgs, {
       cwd: repoRoot,
       env: {
         ...process.env,
-        ADO_AUTO_REVIEW_PROMPT_FILE: promptFile,
-        ADO_AUTO_REVIEW_OUTPUT_FILE: outputFile
+        ADO_REVIEW_PROMPT_FILE: promptFile
       },
-      maxBuffer: 10 * 1024 * 1024
+      maxBuffer: 20 * 1024 * 1024
     });
-    const output2 = (await readFile(outputFile, "utf8")).trim();
-    if (!output2) {
-      throw new Error("Review-kommandot k\xF6rdes men skrev ingen output till ADO_AUTO_REVIEW_OUTPUT_FILE.");
+    const result = stdout.trim();
+    if (!result) {
+      throw new Error("Det konfigurerade granskningskommandot returnerade inget resultat.");
     }
-    return output2;
+    return result;
   } finally {
     await rm(promptFile, { force: true }).catch(() => void 0);
-    await rm(outputFile, { force: true }).catch(() => void 0);
   }
 }
 function truncateAutoReviewPromptForCli(prompt) {
-  const normalized = prompt.replace(/\r\n/g, "\n");
-  if (normalized.length <= DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS) {
-    return normalized;
+  if (prompt.length <= DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS) {
+    return prompt;
   }
-  return `${normalized.slice(0, DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS)}
-
-...[review prompt truncated after ${DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS} characters]`;
+  const notice = "\n\n... [prompten kortades ned f\xF6r CLI-anrop]";
+  return `${prompt.slice(0, DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS - notice.length)}${notice}`;
 }
 async function runBuiltInReviewCommand(prompt, repoRoot) {
   const truncatedPrompt = truncateAutoReviewPromptForCli(prompt);
-  try {
-    const { stdout } = await execFileAsync(
-      "copilot",
-      ["-C", repoRoot, "-s", "--no-custom-instructions", "--allow-all-tools", "-p", truncatedPrompt],
-      {
+  const shells = process.platform === "win32" ? ["pwsh", "powershell.exe"] : ["bash"];
+  let lastError;
+  for (const shell of shells) {
+    try {
+      const script = `copilot --non-interactive -p ${JSON.stringify(truncatedPrompt)}`;
+      const { stdout } = await execFileAsync3(shell, ["-NoProfile", "-NonInteractive", "-Command", script], {
         cwd: repoRoot,
         env: process.env,
-        maxBuffer: 10 * 1024 * 1024
+        maxBuffer: 20 * 1024 * 1024
+      });
+      const result = stdout.trim();
+      if (result) {
+        return result;
       }
-    );
-    const output2 = stdout.trim();
-    if (!output2) {
-      throw new Error("Inbyggd auto-review via GitHub Copilot CLI returnerade ingen text.");
+    } catch (error2) {
+      lastError = error2;
     }
-    return output2;
-  } catch (error2) {
-    const errorCode = typeof error2 === "object" && error2 !== null && "code" in error2 ? String(error2.code) : void 0;
-    const errorMessage = truncate(String(error2));
-    if (errorCode === "ENOENT") {
-      throw new Error(
-        "automaticCodeReviewPR \xE4r aktiverat men GitHub Copilot CLI hittades inte i PATH. Installera copilot.exe eller ange automaticCodeReviewPRCommand som override."
-      );
-    }
-    throw new Error(`Inbyggd auto-review via GitHub Copilot CLI misslyckades: ${errorMessage}`);
   }
+  throw lastError ?? new Error(
+    "Kunde inte k\xF6ra standardgranskning via Copilot CLI. S\xE4kerst\xE4ll att 'copilot' finns p\xE5 PATH eller konfigurera automaticCodeReviewPRCommand."
+  );
 }
 async function generateAutoReviewText(prompt, repoRoot, configuredCommand) {
   if (configuredCommand?.trim()) {
-    return runConfiguredReviewCommand(configuredCommand, prompt, repoRoot);
+    return runConfiguredReviewCommand(configuredCommand.trim(), prompt, repoRoot);
   }
   return runBuiltInReviewCommand(prompt, repoRoot);
 }
-async function waitForPullRequestSourceCommit(config2, project, repository, pullRequestId, expectedCommitId, attempts = 12, delayMs = 5e3) {
-  let latest = await getPullRequest(config2, project, repository, pullRequestId);
-  for (let index = 0; index < attempts; index += 1) {
-    const currentCommitId = normalizeCommitId(latest.lastMergeSourceCommit?.commitId);
-    if (currentCommitId === normalizeCommitId(expectedCommitId)) {
-      return latest;
-    }
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-    latest = await getPullRequest(config2, project, repository, pullRequestId);
-  }
-  return latest;
+function getManagedHookPath(repoRoot) {
+  return path3.join(repoRoot, ".git", "hooks", "pre-push");
 }
-async function waitForActivePullRequestOnBranch(config2, project, repository, sourceRefName, attempts = 36, delayMs = 5e3) {
-  for (let index = 0; index <= attempts; index += 1) {
-    const pullRequests = await listPullRequests(config2, project, repository, {
-      status: "active",
-      sourceRefName,
-      top: 10
-    });
-    const selectedPullRequest = pullRequests.filter((pullRequest) => !pullRequest.isDraft).sort((left, right) => (right.pullRequestId ?? 0) - (left.pullRequestId ?? 0))[0];
-    if (selectedPullRequest?.pullRequestId) {
-      return selectedPullRequest;
+function buildManagedHookScript(pluginRoot) {
+  const distEntry = path3.join(pluginRoot, "dist", "index.js");
+  const sourceEntry = path3.join(pluginRoot, "src", "index.ts");
+  const runner = existsSync3(distEntry) ? `node "${distEntry.replace(/"/g, '\\"')}"` : `npx tsx "${sourceEntry.replace(/"/g, '\\"')}"`;
+  return `#!/bin/sh
+${MANAGED_HOOK_MARKER}
+while read local_ref local_sha remote_ref remote_sha
+do
+  if [ -n "$remote_ref" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    branch_name="\${remote_ref#refs/heads/}"
+    ${runner} auto-review-trigger --repo-root "$(pwd)" --branch "$branch_name" --commit "$local_sha" >/dev/null 2>&1 &
+  fi
+done
+exit 0
+`;
+}
+async function syncManagedHook(repoRoot, pluginRoot, enabled) {
+  const hooksDir = path3.join(repoRoot, ".git", "hooks");
+  const hookPath = getManagedHookPath(repoRoot);
+  if (!existsSync3(hooksDir)) {
+    return;
+  }
+  const existingContent = existsSync3(hookPath) ? await readFile3(hookPath, "utf8") : void 0;
+  const isManaged = existingContent ? existingContent.includes(MANAGED_HOOK_MARKER) : false;
+  if (!enabled) {
+    if (isManaged) {
+      await rm(hookPath, { force: true });
     }
-    if (index < attempts) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return;
+  }
+  const nextContent = buildManagedHookScript(pluginRoot);
+  if (existingContent && !isManaged) {
+    return;
+  }
+  await writeFile2(hookPath, nextContent, "utf8");
+  await chmod(hookPath, 493).catch(() => void 0);
+}
+async function resolveWorkspaceRepoRoot() {
+  const candidates = [
+    process.env.ADO_WORKSPACE_REPO_ROOT,
+    process.env.INIT_CWD,
+    process.cwd()
+  ].filter((value) => typeof value === "string" && value.length > 0);
+  for (const candidate of candidates) {
+    const gitRepoRoot = await resolveGitRepoRoot(candidate);
+    if (gitRepoRoot) {
+      return gitRepoRoot;
     }
   }
   return void 0;
 }
+async function maybeSyncAutoReviewHook() {
+  const pluginRoot = resolvePluginRoot();
+  const repoRoot = await resolveWorkspaceRepoRoot();
+  if (!repoRoot) {
+    return;
+  }
+  const settings = await readLocalAutomationSettings(pluginRoot, repoRoot);
+  if (!settings) {
+    return;
+  }
+  await syncManagedHook(repoRoot, pluginRoot, settings.automaticCodeReviewPR);
+}
 function parseCliArgs(argv) {
   const result = /* @__PURE__ */ new Map();
-  for (let index = 0; index < argv.length; index += 2) {
-    const key = argv[index];
-    const value = argv[index + 1];
-    if (!key?.startsWith("--") || value === void 0) {
+  for (let index = 0; index < argv.length; index++) {
+    const item = argv[index];
+    if (!item.startsWith("--")) {
       continue;
     }
-    result.set(key.slice(2), value);
+    const [key, inlineValue] = item.split("=", 2);
+    if (inlineValue !== void 0) {
+      result.set(key.slice(2), inlineValue);
+      continue;
+    }
+    const nextItem = argv[index + 1];
+    if (nextItem && !nextItem.startsWith("--")) {
+      result.set(key.slice(2), nextItem);
+      index++;
+      continue;
+    }
+    result.set(key.slice(2), "true");
   }
   return result;
 }
@@ -18364,6 +18415,2208 @@ async function runAutoReviewTrigger(argv) {
     }
   });
 }
+
+// src/tools/definitions.ts
+var tools = [
+  {
+    name: "ado_connection_info",
+    description: "Inspect effective Azure DevOps connection, project and auth configuration.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_projects",
+    description: "List accessible projects in the Azure DevOps collection.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_repositories",
+    description: "List Git repositories in an Azure DevOps project.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_pull_requests",
+    description: "List pull requests in an Azure DevOps repository.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        status: {
+          type: "string",
+          enum: ["active", "completed", "abandoned", "all"],
+          description: "Filter by status (default active)."
+        },
+        sourceRefName: {
+          type: "string",
+          description: "Optional source branch filter, e.g. refs/heads/feature/x."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 100
+        }
+      },
+      required: ["repository"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_pull_request",
+    description: "Get detailed pull request metadata including reviewer votes and linked work items.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        }
+      },
+      required: ["repository", "pullRequestId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_pull_request_work_items",
+    description: "List work items explicitly linked to a pull request with titles and acceptance criteria.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        }
+      },
+      required: ["repository", "pullRequestId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_pull_request_commits",
+    description: "List commits belonging to a pull request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 200
+        }
+      },
+      required: ["repository", "pullRequestId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_pull_request_diff",
+    description: "Get file changes and unified diff patches for a pull request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        },
+        top: {
+          type: "number",
+          description: "Max number of change metadata entries to fetch from Azure DevOps (default 200)."
+        },
+        maxFiles: {
+          type: "number",
+          description: "Max number of text files to fetch and include unified diffs for (default 20, max 100)."
+        },
+        maxPatchLines: {
+          type: "number",
+          description: "Max patch lines per file before truncation (default 400, max 2000)."
+        }
+      },
+      required: ["repository", "pullRequestId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_pull_request_changes",
+    description: "Quickly list all changed files and change types in a pull request without downloading full diff patches.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        },
+        top: {
+          type: "number",
+          description: "Max changes to fetch (default 200)."
+        }
+      },
+      required: ["repository", "pullRequestId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_pull_request_file_diff",
+    description: "Fetch the unified diff patch for a single specific file in a pull request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        },
+        filePath: {
+          type: "string",
+          description: "File path in repository (e.g. /src/utils/auth.ts)."
+        },
+        maxPatchLines: {
+          type: "number",
+          description: "Max lines in patch before truncation (default 1000)."
+        }
+      },
+      required: ["repository", "pullRequestId", "filePath"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_pull_request_threads",
+    description: "List comment threads for a pull request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        }
+      },
+      required: ["repository", "pullRequestId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_add_pull_request_comment",
+    description: "Post a review comment thread to an Azure DevOps pull request using the required AI format.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        },
+        title: {
+          type: "string",
+          description: "Title row shown below the AI-generated comment prefix (default 'Kodgranskning av AI')."
+        },
+        text: {
+          type: "string",
+          description: "The review comment text in markdown."
+        }
+      },
+      required: ["repository", "pullRequestId", "text"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_update_pull_request_comment",
+    description: "Update an existing AI-generated pull request review comment. Only AI-formatted comments can be updated.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        },
+        threadId: {
+          type: "number",
+          minimum: 1
+        },
+        commentId: {
+          type: "number",
+          minimum: 1
+        },
+        title: {
+          type: "string",
+          description: "Title row shown below the AI-generated comment prefix (default 'Kodgranskning av AI')."
+        },
+        text: {
+          type: "string",
+          description: "Updated review text in markdown."
+        }
+      },
+      required: ["repository", "pullRequestId", "threadId", "commentId", "text"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_reply_pull_request_thread",
+    description: "Reply to an existing pull request comment thread using the required AI format.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        pullRequestId: {
+          type: "number",
+          minimum: 1
+        },
+        threadId: {
+          type: "number",
+          minimum: 1
+        },
+        parentCommentId: {
+          type: "number",
+          description: "Optional parent comment id in the thread."
+        },
+        title: {
+          type: "string",
+          description: "Title row shown below the AI-generated comment prefix."
+        },
+        text: {
+          type: "string",
+          description: "Reply text in markdown."
+        }
+      },
+      required: ["repository", "pullRequestId", "threadId", "title", "text"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_file_content",
+    description: "Read the content of a file from a Git repository at a specific branch, commit or tag.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        filePath: {
+          type: "string",
+          description: "File path in repository (e.g. /src/index.ts or appsettings.json)."
+        },
+        version: {
+          type: "string",
+          description: "Optional branch name, commit sha or tag (defaults to default branch)."
+        },
+        versionType: {
+          type: "string",
+          enum: ["branch", "commit", "tag"],
+          description: "Version type (default branch)."
+        }
+      },
+      required: ["repository", "filePath"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_branches",
+    description: "List branches in a Git repository.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        }
+      },
+      required: ["repository"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_commits",
+    description: "List recent commits in a Git repository with optional branch and author filters.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        branch: {
+          type: "string",
+          description: "Optional branch name filter."
+        },
+        author: {
+          type: "string",
+          description: "Optional author filter."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 100
+        }
+      },
+      required: ["repository"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_commit_diff",
+    description: "Get changes and file patches introduced by a specific commit.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        repository: {
+          type: "string",
+          description: "Repository name or id."
+        },
+        commitId: {
+          type: "string",
+          description: "Full or short commit id."
+        },
+        top: {
+          type: "number",
+          description: "Max number of change metadata entries to inspect (default 200)."
+        },
+        maxFiles: {
+          type: "number",
+          description: "Max number of text files to fetch and include unified diffs for (default 20, max 100)."
+        },
+        maxPatchLines: {
+          type: "number",
+          description: "Max patch lines per file before truncation (default 400, max 2000)."
+        }
+      },
+      required: ["repository", "commitId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_query_wiql",
+    description: "Run a read-only WIQL query and return matching work item ids.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        query: {
+          type: "string",
+          description: "A WIQL query string."
+        }
+      },
+      required: ["query"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_search_work_items",
+    description: "Search for work items in a project by text keywords, state, assignedTo, or type without writing raw WIQL.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        text: {
+          type: "string",
+          description: "Free-text keywords to search in title and description."
+        },
+        state: {
+          type: "string",
+          description: "Optional state filter (e.g. Active, Resolved, Closed)."
+        },
+        workItemType: {
+          type: "string",
+          description: "Optional work item type (e.g. Bug, User Story, Task)."
+        },
+        assignedTo: {
+          type: "string",
+          description: "Optional name of assigned user."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 100
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_work_items",
+    description: "Fetch work items in batch by ids from Azure DevOps Server.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: {
+          type: "array",
+          items: {
+            type: "number"
+          },
+          minItems: 1,
+          maxItems: 200
+        },
+        fields: {
+          type: "array",
+          items: {
+            type: "string"
+          }
+        },
+        expand: {
+          type: "string",
+          enum: ["none", "relations", "fields", "links", "all"],
+          description: "Optional work item expand mode. Use 'relations' or 'all' to include linked artifacts."
+        }
+      },
+      required: ["ids"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_work_item_history",
+    description: "Get revisions and history for a work item to inspect who changed what and when.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workItemId: {
+          type: "number",
+          minimum: 1
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 50,
+          description: "Number of revisions to return (default 20)."
+        }
+      },
+      required: ["workItemId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_work_item_code_links",
+    description: "Resolve code associated with a work item with deduplicated completed PRs and commit links.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        workItemId: {
+          type: "number",
+          minimum: 1
+        },
+        includeActivePullRequests: {
+          type: "boolean",
+          description: "Include active pull requests in addition to completed ones (default false)."
+        }
+      },
+      required: ["workItemId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_builds",
+    description: "List recent build runs in an Azure DevOps project.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 100
+        },
+        branchName: {
+          type: "string",
+          description: "Optional branch filter, e.g. refs/heads/main."
+        },
+        statusFilter: {
+          type: "string",
+          enum: ["all", "cancelling", "completed", "inProgress", "none", "notStarted"]
+        },
+        definitionIds: {
+          type: "array",
+          items: {
+            type: "number"
+          }
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_build_log",
+    description: "Fetch error logs or timeline from a build to diagnose CI/CD failures.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        buildId: {
+          type: "number",
+          minimum: 1
+        },
+        logId: {
+          type: "number",
+          description: "Optional specific log id. If omitted, the build timeline issues and logs are listed."
+        },
+        maxLines: {
+          type: "number",
+          description: "Max lines of log to return (default 500)."
+        }
+      },
+      required: ["buildId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_work_item_comments",
+    description: "List comments for a work item in Azure DevOps Server.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        workItemId: {
+          type: "number",
+          minimum: 1
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 200
+        },
+        includeDeleted: {
+          type: "boolean"
+        }
+      },
+      required: ["workItemId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_add_work_item_comment",
+    description: "Add an AI-formatted comment to a work item in Azure DevOps Server.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        workItemId: {
+          type: "number",
+          minimum: 1
+        },
+        title: {
+          type: "string",
+          description: "Comment title shown below the AI-generated comment prefix."
+        },
+        text: {
+          type: "string",
+          description: "Comment body text."
+        }
+      },
+      required: ["workItemId", "title", "text"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_update_work_item_comment",
+    description: "Update a work item comment using the AI comment format.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        workItemId: {
+          type: "number",
+          minimum: 1
+        },
+        commentId: {
+          type: "number",
+          minimum: 1
+        },
+        title: {
+          type: "string",
+          description: "Comment title shown below the AI-generated comment prefix."
+        },
+        text: {
+          type: "string",
+          description: "Updated comment body text."
+        }
+      },
+      required: ["workItemId", "commentId", "title", "text"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_test_plans",
+    description: "List test plans in an Azure DevOps project.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        filterActivePlans: {
+          type: "boolean",
+          description: "If true, only return active test plans."
+        },
+        owner: {
+          type: "string",
+          description: "Optional owner display name or unique name filter."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 200,
+          description: "Max number of test plans to return (default 50)."
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_test_suites",
+    description: "List test suites in an Azure DevOps test plan (as a nested tree or flat list).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        planId: {
+          type: "number",
+          minimum: 1,
+          description: "Test plan id."
+        },
+        asTreeView: {
+          type: "boolean",
+          description: "Return suites as a nested hierarchy (default true)."
+        }
+      },
+      required: ["planId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_test_points",
+    description: "List test points and their outcomes (passed, failed, blocked, notApplicable, unspecified, etc.) for a test plan or suite, with summary counts and filtering.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        planId: {
+          type: "number",
+          minimum: 1,
+          description: "Test plan id."
+        },
+        suiteId: {
+          type: "number",
+          minimum: 1,
+          description: "Optional test suite id. If omitted, collects test points across all suites in the plan."
+        },
+        includeChildSuites: {
+          type: "boolean",
+          description: "When suiteId is set, also include test points from all descendant suites (default false)."
+        },
+        outcome: {
+          type: "string",
+          description: "Optional exact outcome filter (e.g. passed, failed, blocked, notApplicable, unspecified, paused, inProgress)."
+        },
+        onlyNotPassed: {
+          type: "boolean",
+          description: "If true, exclude test points with outcome 'passed' (default false)."
+        },
+        excludeOutcomes: {
+          type: "array",
+          items: {
+            type: "string"
+          },
+          description: "Optional list of outcomes to exclude (e.g. ['passed', 'notApplicable'])."
+        },
+        state: {
+          type: "string",
+          description: "Optional point state filter (e.g. ready, completed, inProgress, notReady)."
+        },
+        configuration: {
+          type: "string",
+          description: "Optional configuration name filter (case-insensitive substring match)."
+        },
+        testCaseId: {
+          type: "number",
+          minimum: 1,
+          description: "Optional test case work item id filter."
+        },
+        configurationId: {
+          type: "number",
+          minimum: 1,
+          description: "Optional configuration id filter."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 500,
+          description: "Max number of test points to return (default 100)."
+        }
+      },
+      required: ["planId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_list_test_cases",
+    description: "List test cases in a test suite with parsed test steps, expected results, priority and point assignments.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        planId: {
+          type: "number",
+          minimum: 1,
+          description: "Test plan id."
+        },
+        suiteId: {
+          type: "number",
+          minimum: 1,
+          description: "Test suite id."
+        },
+        testCaseIds: {
+          type: "array",
+          items: {
+            type: "number"
+          },
+          description: "Optional list of specific test case ids to filter."
+        },
+        includeSteps: {
+          type: "boolean",
+          description: "Include parsed action and expected result steps from Microsoft.VSTS.TCM.Steps (default true)."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 200,
+          description: "Max number of test cases to return (default 100)."
+        }
+      },
+      required: ["planId", "suiteId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "ado_get_test_run_results",
+    description: "Get detailed test results (outcome, errorMessage, comment, duration, runBy) for a test run or a specific result id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: {
+          type: "string",
+          description: "Optional project name. Falls back to ADO_DEFAULT_PROJECT."
+        },
+        runId: {
+          type: "number",
+          minimum: 1,
+          description: "Test run id (e.g. lastTestRunId from a test point)."
+        },
+        resultId: {
+          type: "number",
+          minimum: 1,
+          description: "Optional specific test result id (e.g. lastResultId from a test point)."
+        },
+        top: {
+          type: "number",
+          minimum: 1,
+          maximum: 200,
+          description: "Max number of results to return when resultId is omitted (default 100)."
+        }
+      },
+      required: ["runId"],
+      additionalProperties: false
+    }
+  }
+];
+
+// src/services/buildService.ts
+async function listBuilds(config2, project, options = {}) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/build/builds`,
+    void 0,
+    {
+      "$top": options.top ?? 25,
+      branchName: options.branchName,
+      statusFilter: options.statusFilter,
+      definitions: options.definitionIds?.join(",")
+    }
+  );
+  return response.value ?? [];
+}
+async function getBuild(config2, project, buildId) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/build/builds/${buildId}`
+  );
+}
+async function getBuildTimeline(config2, project, buildId) {
+  return adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/build/builds/${buildId}/timeline`
+  );
+}
+async function getBuildLog(config2, project, buildId, logId, maxLines = 500) {
+  const path4 = `/${encodePathSegment(project)}/_apis/build/builds/${buildId}/logs/${logId}`;
+  if (config2.useDefaultCredentials) {
+    const content = await adoRequest(config2, path4);
+    const text = typeof content === "string" ? content : JSON.stringify(content, null, 2);
+    const lines2 = text.split(/\r?\n/);
+    const truncated2 = lines2.length > maxLines;
+    return {
+      buildId,
+      logId,
+      text: truncated2 ? `${lines2.slice(-maxLines).join("\n")}
+... [visar de sista ${maxLines} raderna]` : text,
+      truncated: truncated2
+    };
+  }
+  const url = buildUrl(config2, path4);
+  const headers = new Headers();
+  headers.set("Accept", "text/plain");
+  if (config2.authHeader) {
+    headers.set("Authorization", config2.authHeader);
+  }
+  const response = await fetch(url, { headers });
+  if (!response.ok) {
+    throw new Error(`Kunde inte h\xE4mta bygglogg (${response.status} ${response.statusText}): ${truncate(await response.text())}`);
+  }
+  const rawText = await response.text();
+  const lines = rawText.split(/\r?\n/);
+  const truncated = lines.length > maxLines;
+  return {
+    buildId,
+    logId,
+    text: truncated ? `${lines.slice(-maxLines).join("\n")}
+... [visar de sista ${maxLines} raderna]` : rawText,
+    truncated
+  };
+}
+
+// src/services/testPlanService.ts
+var EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+function normalizeIdentity(identity) {
+  if (!identity) {
+    return void 0;
+  }
+  if (identity.id === EMPTY_GUID && !identity.displayName && !identity.uniqueName) {
+    return void 0;
+  }
+  return identity.displayName?.trim() || identity.uniqueName?.trim() || void 0;
+}
+function normalizeOptionalDate(value) {
+  if (!value) {
+    return void 0;
+  }
+  if (value.startsWith("0001-01-01") || value.startsWith("1900-01-01")) {
+    return void 0;
+  }
+  return value;
+}
+function decodeXmlEntities(value) {
+  return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}
+function extractXmlAttribute(attributes, name) {
+  const match = new RegExp(`\\b${name}=["']([^"']*)["']`, "i").exec(attributes);
+  return match?.[1];
+}
+function parseTestStepsXml(stepsXml) {
+  if (!stepsXml || !stepsXml.trim()) {
+    return [];
+  }
+  const steps = [];
+  const tokenRegex = /<step\b([^>]*)>([\s\S]*?)<\/step>|<compref\b([^>]*?)(?:\/>|>([\s\S]*?)<\/compref>)/gi;
+  let match;
+  while ((match = tokenRegex.exec(stepsXml)) !== null) {
+    if (match[1] !== void 0) {
+      const attrs = match[1];
+      const body = match[2] ?? "";
+      const paramMatches = [...body.matchAll(/<parameterizedString\b[^>]*>([\s\S]*?)<\/parameterizedString>/gi)];
+      const rawAction = paramMatches[0]?.[1] ?? "";
+      const rawExpected = paramMatches[1]?.[1] ?? "";
+      const action = sanitizeWorkItemText(decodeXmlEntities(decodeXmlEntities(rawAction)), 2e3)?.trim() ?? "";
+      const expectedResultRaw = sanitizeWorkItemText(decodeXmlEntities(decodeXmlEntities(rawExpected)), 2e3)?.trim();
+      const expectedResult = expectedResultRaw && expectedResultRaw.length > 0 ? expectedResultRaw : void 0;
+      if (!action && !expectedResult) {
+        continue;
+      }
+      steps.push({
+        stepNumber: steps.length + 1,
+        id: extractXmlAttribute(attrs, "id"),
+        type: extractXmlAttribute(attrs, "type"),
+        action,
+        expectedResult
+      });
+    } else if (match[3] !== void 0) {
+      const attrs = match[3];
+      const refValue = extractXmlAttribute(attrs, "ref");
+      const sharedStepId = refValue ? Number(refValue) : void 0;
+      steps.push({
+        stepNumber: steps.length + 1,
+        id: extractXmlAttribute(attrs, "id"),
+        type: "SharedStepRef",
+        action: sharedStepId ? `Shared step #${sharedStepId}` : "Shared step",
+        sharedStepId: Number.isFinite(sharedStepId) ? sharedStepId : void 0
+      });
+    }
+  }
+  return steps;
+}
+function extractTestCaseFields(workItemFields) {
+  if (!workItemFields) {
+    return {};
+  }
+  if (!Array.isArray(workItemFields)) {
+    return workItemFields;
+  }
+  const merged = {};
+  for (const entry of workItemFields) {
+    if (entry && typeof entry === "object") {
+      Object.assign(merged, entry);
+    }
+  }
+  return merged;
+}
+function mapTestPlan(plan) {
+  return {
+    id: plan.id,
+    name: plan.name,
+    state: plan.state,
+    areaPath: plan.areaPath,
+    iteration: plan.iteration,
+    description: plan.description,
+    startDate: normalizeOptionalDate(plan.startDate),
+    endDate: normalizeOptionalDate(plan.endDate),
+    owner: normalizeIdentity(plan.owner),
+    rootSuite: plan.rootSuite ? {
+      id: plan.rootSuite.id,
+      name: plan.rootSuite.name
+    } : void 0,
+    buildDefinition: plan.buildDefinition?.name ? {
+      id: plan.buildDefinition.id,
+      name: plan.buildDefinition.name
+    } : void 0
+  };
+}
+function mapTestSuite(suite) {
+  return {
+    id: suite.id,
+    name: suite.name,
+    suiteType: suite.suiteType,
+    parentSuiteId: suite.parentSuite?.id,
+    parentSuiteName: suite.parentSuite?.name,
+    requirementId: suite.requirementId,
+    queryString: suite.queryString,
+    hasChildren: suite.hasChildren ?? Boolean(suite.children && suite.children.length > 0),
+    defaultConfigurations: (suite.defaultConfigurations ?? []).map((cfg) => ({
+      id: cfg.id,
+      name: cfg.name
+    })),
+    lastUpdatedDate: normalizeOptionalDate(suite.lastUpdatedDate),
+    children: suite.children ? suite.children.map(mapTestSuite) : void 0
+  };
+}
+function mapTestPoint(point) {
+  const outcome = point.results?.outcome ?? "unspecified";
+  const state = point.results?.state ?? "ready";
+  return {
+    id: point.id,
+    testCaseId: point.testCaseReference?.id,
+    testCaseName: point.testCaseReference?.name,
+    testCaseState: point.testCaseReference?.state,
+    suiteId: point.testSuite?.id,
+    suiteName: point.testSuite?.name,
+    planId: point.testPlan?.id,
+    planName: point.testPlan?.name,
+    configuration: point.configuration?.name,
+    configurationId: point.configuration?.id,
+    tester: normalizeIdentity(point.tester),
+    isAutomated: point.isAutomated ?? false,
+    isActive: point.isActive ?? true,
+    state,
+    outcome,
+    lastResultState: point.results?.lastResultState,
+    lastTestRunId: point.results?.lastTestRunId,
+    lastResultId: point.results?.lastResultId,
+    lastRunBuildNumber: point.results?.lastRunBuildNumber,
+    lastCompletedDate: normalizeOptionalDate(point.results?.lastResultDetails?.dateCompleted),
+    lastRunBy: normalizeIdentity(point.results?.lastResultDetails?.runBy),
+    lastUpdatedDate: normalizeOptionalDate(point.lastUpdatedDate)
+  };
+}
+function mapSuiteTestCase(testCase, includeSteps = true) {
+  const fields = extractTestCaseFields(testCase.workItem?.workItemFields);
+  const stepsXml = typeof fields["Microsoft.VSTS.TCM.Steps"] === "string" ? fields["Microsoft.VSTS.TCM.Steps"] : void 0;
+  const descriptionRaw = typeof fields["System.Description"] === "string" ? fields["System.Description"] : void 0;
+  return {
+    id: testCase.workItem?.id,
+    name: testCase.workItem?.name ?? (typeof fields["System.Title"] === "string" ? fields["System.Title"] : void 0),
+    order: testCase.order,
+    state: typeof fields["System.State"] === "string" ? fields["System.State"] : void 0,
+    priority: typeof fields["Microsoft.VSTS.Common.Priority"] === "number" ? fields["Microsoft.VSTS.Common.Priority"] : void 0,
+    automationStatus: typeof fields["Microsoft.VSTS.TCM.AutomationStatus"] === "string" ? fields["Microsoft.VSTS.TCM.AutomationStatus"] : void 0,
+    assignedTo: typeof fields["System.AssignedTo"] === "string" ? fields["System.AssignedTo"] : void 0,
+    areaPath: typeof fields["System.AreaPath"] === "string" ? fields["System.AreaPath"] : void 0,
+    iterationPath: typeof fields["System.IterationPath"] === "string" ? fields["System.IterationPath"] : void 0,
+    description: sanitizeWorkItemText(descriptionRaw),
+    steps: includeSteps ? parseTestStepsXml(stepsXml) : void 0,
+    pointAssignments: (testCase.pointAssignments ?? []).map((assignment) => ({
+      pointId: assignment.id,
+      configurationId: assignment.configurationId,
+      configurationName: assignment.configurationName,
+      tester: normalizeIdentity(assignment.tester)
+    }))
+  };
+}
+function mapTestRunResult(result) {
+  return {
+    id: result.id,
+    testCaseTitle: result.testCaseTitle,
+    testCaseId: result.testCase?.id ? Number(result.testCase.id) : void 0,
+    testPointId: result.testPoint?.id ? Number(result.testPoint.id) : void 0,
+    testRunId: result.testRun?.id ? Number(result.testRun.id) : void 0,
+    outcome: result.outcome,
+    state: result.state,
+    failureType: result.failureType,
+    resolutionState: result.resolutionState,
+    errorMessage: result.errorMessage,
+    comment: result.comment,
+    durationInMs: result.durationInMs,
+    startedDate: normalizeOptionalDate(result.startedDate),
+    completedDate: normalizeOptionalDate(result.completedDate),
+    runBy: normalizeIdentity(result.runBy)
+  };
+}
+async function listTestPlans(config2, project, options = {}) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/testplan/plans`,
+    void 0,
+    {
+      filterActivePlans: options.filterActivePlans,
+      owner: options.owner,
+      includePlanDetails: options.includePlanDetails ?? true
+    }
+  );
+  const plans = response.value ?? [];
+  const limit = Math.min(Math.max(options.top ?? 50, 1), 200);
+  return plans.slice(0, limit);
+}
+async function listTestSuites(config2, project, planId, options = {}) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/testplan/Plans/${planId}/suites`,
+    void 0,
+    {
+      asTreeView: options.asTreeView ?? true
+    }
+  );
+  return response.value ?? [];
+}
+function collectSubtreeSuiteIds(suites, targetSuiteId) {
+  const collectAll = (node) => [
+    node.id,
+    ...(node.children ?? []).flatMap(collectAll)
+  ];
+  const findNode = (nodes) => {
+    for (const node of nodes) {
+      if (node.id === targetSuiteId) {
+        return node;
+      }
+      if (node.children?.length) {
+        const found = findNode(node.children);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return void 0;
+  };
+  const targetNode = findNode(suites);
+  return targetNode ? collectAll(targetNode) : [targetSuiteId];
+}
+async function listSuiteTestPoints(config2, project, planId, suiteId, options = {}) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/testplan/Plans/${planId}/Suites/${suiteId}/TestPoint`,
+    void 0,
+    {
+      includePointDetails: options.includePointDetails ?? true,
+      testCaseId: options.testCaseId,
+      configurationId: options.configurationId
+    }
+  );
+  return response.value ?? [];
+}
+function summarizeAndFilterTestPoints(points, options = {}) {
+  const totalByOutcome = {};
+  for (const point of points) {
+    const key = (point.results?.outcome ?? "unspecified").trim() || "unspecified";
+    totalByOutcome[key] = (totalByOutcome[key] ?? 0) + 1;
+  }
+  const normalizedOutcome = options.outcome?.trim().toLowerCase();
+  const normalizedState = options.state?.trim().toLowerCase();
+  const normalizedConfig = options.configuration?.trim().toLowerCase();
+  const excluded = new Set((options.excludeOutcomes ?? []).map((item) => item.trim().toLowerCase()));
+  if (options.onlyNotPassed) {
+    excluded.add("passed");
+  }
+  const filtered = points.filter((point) => {
+    const pointOutcome = (point.results?.outcome ?? "unspecified").trim().toLowerCase();
+    const pointState = (point.results?.state ?? "ready").trim().toLowerCase();
+    const pointConfig = (point.configuration?.name ?? "").trim().toLowerCase();
+    if (normalizedOutcome && pointOutcome !== normalizedOutcome) {
+      return false;
+    }
+    if (excluded.has(pointOutcome)) {
+      return false;
+    }
+    if (normalizedState && pointState !== normalizedState) {
+      return false;
+    }
+    if (normalizedConfig && !pointConfig.includes(normalizedConfig)) {
+      return false;
+    }
+    return true;
+  });
+  const limit = Math.min(Math.max(options.top ?? 100, 1), 500);
+  const sliced = filtered.slice(0, limit);
+  return {
+    summary: {
+      totalPoints: points.length,
+      matchingPoints: filtered.length,
+      returnedPoints: sliced.length,
+      truncated: filtered.length > sliced.length,
+      byOutcome: totalByOutcome
+    },
+    points: sliced.map(mapTestPoint)
+  };
+}
+async function listPlanTestPoints(config2, project, planId, options = {}) {
+  let suiteIds;
+  if (options.suiteId && !options.includeChildSuites) {
+    suiteIds = [options.suiteId];
+  } else if (options.suiteId && options.includeChildSuites) {
+    const suiteTree = await listTestSuites(config2, project, planId, { asTreeView: true });
+    suiteIds = collectSubtreeSuiteIds(suiteTree, options.suiteId);
+  } else {
+    const flatSuites = await listTestSuites(config2, project, planId, { asTreeView: false });
+    suiteIds = flatSuites.map((suite) => suite.id);
+  }
+  const limitConcurrency = pLimit(5);
+  const pointBatches = await Promise.all(
+    suiteIds.map(
+      (suiteId) => limitConcurrency(
+        () => listSuiteTestPoints(config2, project, planId, suiteId, {
+          testCaseId: options.testCaseId,
+          configurationId: options.configurationId,
+          includePointDetails: true
+        })
+      )
+    )
+  );
+  const uniquePoints = /* @__PURE__ */ new Map();
+  for (const batch of pointBatches) {
+    for (const point of batch) {
+      if (!uniquePoints.has(point.id)) {
+        uniquePoints.set(point.id, point);
+      }
+    }
+  }
+  return {
+    inspectedSuiteCount: suiteIds.length,
+    ...summarizeAndFilterTestPoints([...uniquePoints.values()], options)
+  };
+}
+async function listSuiteTestCases(config2, project, planId, suiteId, options = {}) {
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/testplan/Plans/${planId}/Suites/${suiteId}/TestCase`,
+    void 0,
+    {
+      testCaseIds: options.testCaseIds?.join(","),
+      witFields: options.witFields?.join(",")
+    }
+  );
+  const testCases = response.value ?? [];
+  const limit = Math.min(Math.max(options.top ?? 100, 1), 200);
+  return testCases.slice(0, limit);
+}
+async function getTestRunResults(config2, project, runId, resultId, top = 100) {
+  if (resultId) {
+    const single = await adoRequest(
+      config2,
+      `/${encodePathSegment(project)}/_apis/test/Runs/${runId}/Results/${resultId}`
+    );
+    return [single];
+  }
+  const response = await adoRequest(
+    config2,
+    `/${encodePathSegment(project)}/_apis/test/Runs/${runId}/Results`,
+    void 0,
+    {
+      "$top": Math.min(Math.max(top, 1), 200)
+    }
+  );
+  return response.value ?? [];
+}
+
+// src/tools/handlers.ts
+async function handleToolCall(name, args) {
+  try {
+    return await dispatchTool(name, args);
+  } catch (error2) {
+    const message = error2 instanceof Error ? error2.message : String(error2);
+    return toErrorResult(`Fel vid anrop av ${name}: ${message}`);
+  }
+}
+async function dispatchTool(name, args) {
+  switch (name) {
+    case "ado_connection_info": {
+      const config2 = readConfig();
+      return toTextResult({
+        server: SERVER_NAME,
+        readonly: false,
+        commentWriteEnabled: true,
+        pullRequestCommentWriteEnabled: true,
+        pullRequestApprovalEnabled: false,
+        pullRequestDeclineEnabled: false,
+        pullRequestVoteEnabled: false,
+        workItemCodeReviewLookupEnabled: true,
+        workItemFieldWriteEnabled: false,
+        testPlanReadEnabled: true,
+        baseUrl: config2.baseUrl,
+        apiVersion: config2.apiVersion,
+        commentsApiVersion: config2.commentsApiVersion,
+        defaultProject: config2.defaultProject ?? null,
+        authMode: config2.authMode,
+        authConfigured: config2.authMode !== "anonymous",
+        requestTimeoutMs: config2.requestTimeoutMs,
+        tools: tools.map((tool) => tool.name)
+      });
+    }
+    case "ado_list_projects": {
+      const config2 = readConfig();
+      const response = await adoRequest(config2, "/_apis/projects");
+      return toTextResult({
+        count: response.count ?? response.value?.length ?? 0,
+        projects: (response.value ?? []).map((project) => ({
+          id: project.id,
+          name: project.name,
+          state: project.state,
+          visibility: project.visibility,
+          lastUpdateTime: project.lastUpdateTime,
+          description: project.description
+        }))
+      });
+    }
+    case "ado_list_repositories": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const response = await adoRequest(
+        config2,
+        `/${encodePathSegment(resolvedProject)}/_apis/git/repositories`
+      );
+      return toTextResult({
+        project: resolvedProject,
+        count: response.count ?? response.value?.length ?? 0,
+        repositories: (response.value ?? []).map((repository) => ({
+          id: repository.id,
+          name: repository.name,
+          defaultBranch: repository.defaultBranch,
+          size: repository.size,
+          remoteUrl: repository.remoteUrl,
+          webUrl: repository.webUrl
+        }))
+      });
+    }
+    case "ado_list_pull_requests": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const response = await listPullRequests(config2, resolvedProject, repository, {
+        status: asString(args.status) ?? "active",
+        sourceRefName: asString(args.sourceRefName),
+        top: asNumber(args.top) ?? 25
+      });
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        count: response.length,
+        pullRequests: response.map((pullRequest) => ({
+          id: pullRequest.pullRequestId,
+          title: pullRequest.title,
+          status: pullRequest.status,
+          isDraft: pullRequest.isDraft ?? false,
+          creationDate: pullRequest.creationDate,
+          sourceRefName: pullRequest.sourceRefName,
+          targetRefName: pullRequest.targetRefName,
+          createdBy: pullRequest.createdBy?.displayName ?? pullRequest.createdBy?.uniqueName,
+          reviewers: (pullRequest.reviewers ?? []).map((reviewer) => ({
+            name: reviewer.displayName,
+            vote: reviewer.vote
+          }))
+        }))
+      });
+    }
+    case "ado_get_pull_request": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const pullRequest = await getPullRequest(config2, resolvedProject, repository, pullRequestId);
+      const relatedWorkItems = await listPullRequestWorkItems(config2, resolvedProject, repository, pullRequestId);
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        pullRequest: mapPullRequest(pullRequest),
+        relatedWorkItems
+      });
+    }
+    case "ado_get_pull_request_work_items": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const relatedWorkItems = await listPullRequestWorkItems(config2, resolvedProject, repository, pullRequestId);
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        count: relatedWorkItems.length,
+        workItems: relatedWorkItems
+      });
+    }
+    case "ado_list_pull_request_commits": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const commits = await listPullRequestCommits(config2, resolvedProject, repository, pullRequestId, asNumber(args.top) ?? 100);
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        count: commits.length,
+        commits: commits.map((commit) => ({
+          commitId: commit.commitId,
+          comment: commit.comment,
+          author: commit.author,
+          committer: commit.committer,
+          changeCounts: commit.changeCounts ?? {},
+          remoteUrl: commit.remoteUrl,
+          url: commit.url
+        }))
+      });
+    }
+    case "ado_get_pull_request_diff": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const diffResult = await getPullRequestDiffResult(config2, resolvedProject, repository, pullRequestId, {
+        top: asNumber(args.top) ?? 200,
+        maxFiles: asNumber(args.maxFiles) ?? 20,
+        maxPatchLines: asNumber(args.maxPatchLines) ?? 400
+      });
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        title: diffResult.pullRequest.title,
+        sourceCommitId: diffResult.sourceCommitId,
+        targetCommitId: diffResult.targetCommitId,
+        diffSummary: diffResult.diffSummary,
+        includedFileCount: diffResult.files.length,
+        files: diffResult.files
+      });
+    }
+    case "ado_list_pull_request_changes": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const summary = await getPullRequestChangesSummary(
+        config2,
+        resolvedProject,
+        repository,
+        pullRequestId,
+        asNumber(args.top) ?? 200
+      );
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        ...summary
+      });
+    }
+    case "ado_get_pull_request_file_diff": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      const filePath = asString(args.filePath);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      if (!filePath) {
+        throw new Error("filePath \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const fileDiff = await getPullRequestFileDiff(
+        config2,
+        resolvedProject,
+        repository,
+        pullRequestId,
+        filePath,
+        asNumber(args.maxPatchLines) ?? 1e3
+      );
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        ...fileDiff
+      });
+    }
+    case "ado_list_pull_request_threads": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const threads = await listPullRequestThreads(config2, resolvedProject, repository, pullRequestId);
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        count: threads.length,
+        threads: threads.map(mapPullRequestThread)
+      });
+    }
+    case "ado_add_pull_request_comment": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      const title = asString(args.title) ?? DEFAULT_PR_REVIEW_TITLE;
+      const text = asString(args.text);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      if (!text) {
+        throw new Error("text \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const response = await addPullRequestComment(config2, resolvedProject, repository, pullRequestId, title, text);
+      return toTextResult({
+        action: "created",
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        thread: mapPullRequestThread(response)
+      });
+    }
+    case "ado_update_pull_request_comment": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      const threadId = asNumber(args.threadId);
+      const commentId = asNumber(args.commentId);
+      const title = asString(args.title) ?? DEFAULT_PR_REVIEW_TITLE;
+      const text = asString(args.text);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      if (!threadId || threadId < 1) {
+        throw new Error("threadId m\xE5ste vara ett positivt tal.");
+      }
+      if (!commentId || commentId < 1) {
+        throw new Error("commentId m\xE5ste vara ett positivt tal.");
+      }
+      if (!text) {
+        throw new Error("text \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      await assertPullRequestCommentIsAiGenerated(config2, resolvedProject, repository, pullRequestId, threadId, commentId);
+      const response = await updatePullRequestComment(
+        config2,
+        resolvedProject,
+        repository,
+        pullRequestId,
+        threadId,
+        commentId,
+        title,
+        text
+      );
+      return toTextResult({
+        action: "updated",
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        threadId,
+        comment: mapPullRequestComment(response)
+      });
+    }
+    case "ado_reply_pull_request_thread": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const pullRequestId = asNumber(args.pullRequestId);
+      const threadId = asNumber(args.threadId);
+      const parentCommentId = asNumber(args.parentCommentId);
+      const title = asString(args.title);
+      const text = asString(args.text);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!pullRequestId || pullRequestId < 1) {
+        throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
+      }
+      if (!threadId || threadId < 1) {
+        throw new Error("threadId m\xE5ste vara ett positivt tal.");
+      }
+      if (!title || !text) {
+        throw new Error("title och text \xE4r obligatoriska.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const response = await replyPullRequestThread(
+        config2,
+        resolvedProject,
+        repository,
+        pullRequestId,
+        threadId,
+        title,
+        text,
+        parentCommentId
+      );
+      return toTextResult({
+        action: "replied",
+        project: resolvedProject,
+        repository,
+        pullRequestId,
+        threadId,
+        comment: mapPullRequestComment(response)
+      });
+    }
+    case "ado_get_file_content": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const filePath = asString(args.filePath);
+      const version2 = asString(args.version);
+      const versionType = asString(args.versionType) ?? "branch";
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!filePath) {
+        throw new Error("filePath \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const fileData = await getFileContent(config2, resolvedProject, repository, filePath, version2, versionType);
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        ...fileData
+      });
+    }
+    case "ado_list_branches": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const branches = await listBranches(config2, resolvedProject, repository);
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        count: branches.length,
+        branches
+      });
+    }
+    case "ado_list_commits": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const commits = await listCommits(config2, resolvedProject, repository, {
+        top: asNumber(args.top) ?? 25,
+        branch: asString(args.branch),
+        author: asString(args.author)
+      });
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        count: commits.length,
+        commits: commits.map((commit) => ({
+          commitId: commit.commitId,
+          comment: commit.comment,
+          author: commit.author,
+          committer: commit.committer,
+          remoteUrl: commit.remoteUrl,
+          url: commit.url
+        }))
+      });
+    }
+    case "ado_get_commit_diff": {
+      const config2 = readConfig();
+      const repository = asString(args.repository);
+      const commitId = asString(args.commitId);
+      if (!repository) {
+        throw new Error("repository \xE4r obligatorisk.");
+      }
+      if (!commitId) {
+        throw new Error("commitId \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const maxFiles = Math.min(asNumber(args.maxFiles) ?? 20, 100);
+      const maxPatchLines = Math.min(asNumber(args.maxPatchLines) ?? 400, 2e3);
+      const commit = await getCommit(config2, resolvedProject, repository, commitId);
+      const commitChanges = await getCommitChanges(config2, resolvedProject, repository, commitId, asNumber(args.top) ?? 200);
+      const parentCommitId = commit.parents?.[0];
+      const files = await buildReviewDiffFiles(
+        config2,
+        resolvedProject,
+        repository,
+        commitChanges.changes ?? commit.changes ?? [],
+        parentCommitId,
+        commitId,
+        maxFiles,
+        maxPatchLines
+      );
+      return toTextResult({
+        project: resolvedProject,
+        repository,
+        commit: {
+          commitId: commit.commitId,
+          comment: commit.comment,
+          author: commit.author,
+          committer: commit.committer,
+          parents: commit.parents ?? [],
+          remoteUrl: commit.remoteUrl,
+          url: commit.url,
+          changeCounts: commitChanges.changeCounts ?? commit.changeCounts ?? {}
+        },
+        files
+      });
+    }
+    case "ado_query_wiql": {
+      const config2 = readConfig();
+      const query = asString(args.query);
+      if (!query) {
+        throw new Error("query \xE4r obligatorisk.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const response = await queryWiql(config2, resolvedProject, query);
+      return toTextResult({
+        project: resolvedProject,
+        queryType: response.queryType,
+        queryResultType: response.queryResultType,
+        asOf: response.asOf,
+        columns: (response.columns ?? []).map((column) => ({
+          name: column.name,
+          referenceName: column.referenceName
+        })),
+        workItemIds: (response.workItems ?? []).map((workItem) => workItem.id)
+      });
+    }
+    case "ado_search_work_items": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const workItems = await searchWorkItems(config2, resolvedProject, {
+        text: asString(args.text),
+        state: asString(args.state),
+        workItemType: asString(args.workItemType),
+        assignedTo: asString(args.assignedTo),
+        top: asNumber(args.top) ?? 25
+      });
+      return toTextResult({
+        project: resolvedProject,
+        count: workItems.length,
+        workItems
+      });
+    }
+    case "ado_get_work_items": {
+      const config2 = readConfig();
+      const ids = asNumberArray(args.ids);
+      if (!ids || ids.length === 0) {
+        throw new Error("ids m\xE5ste inneh\xE5lla minst ett work item-id.");
+      }
+      const fields = asStringArray(args.fields);
+      const expand = asString(args.expand);
+      const workItems = await getWorkItems(config2, ids, fields, expand);
+      return toTextResult({
+        count: workItems.length,
+        workItems: workItems.map((workItem) => mapWorkItem(workItem, expand === "relations" || expand === "all"))
+      });
+    }
+    case "ado_get_work_item_history": {
+      const config2 = readConfig();
+      const workItemId = asNumber(args.workItemId);
+      if (!workItemId || workItemId < 1) {
+        throw new Error("workItemId m\xE5ste vara ett positivt tal.");
+      }
+      const revisions = await getWorkItemHistory(config2, workItemId, asNumber(args.top) ?? 20);
+      return toTextResult({
+        workItemId,
+        count: revisions.length,
+        revisions: revisions.map((rev) => ({
+          rev: rev.rev,
+          revisedBy: rev.revisedBy?.displayName ?? rev.revisedBy?.uniqueName,
+          revisedDate: rev.revisedDate,
+          fields: rev.fields
+        }))
+      });
+    }
+    case "ado_get_work_item_code_links": {
+      const config2 = readConfig();
+      const workItemId = asNumber(args.workItemId);
+      if (!workItemId || workItemId < 1) {
+        throw new Error("workItemId m\xE5ste vara ett positivt tal.");
+      }
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const links = await getWorkItemCodeLinks(
+        config2,
+        resolvedProject,
+        workItemId,
+        args.includeActivePullRequests === true
+      );
+      return toTextResult(links);
+    }
+    case "ado_list_builds": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const definitionIds = asNumberArray(args.definitionIds);
+      const builds = await listBuilds(config2, resolvedProject, {
+        top: asNumber(args.top) ?? 25,
+        branchName: asString(args.branchName),
+        statusFilter: asString(args.statusFilter),
+        definitionIds
+      });
+      return toTextResult({
+        project: resolvedProject,
+        count: builds.length,
+        builds: builds.map((build) => ({
+          id: build.id,
+          buildNumber: build.buildNumber,
+          status: build.status,
+          result: build.result,
+          sourceBranch: build.sourceBranch,
+          queueTime: build.queueTime,
+          startTime: build.startTime,
+          finishTime: build.finishTime,
+          definition: build.definition?.name,
+          requestedFor: build.requestedFor?.displayName
+        }))
+      });
+    }
+    case "ado_get_build_log": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const buildId = asNumber(args.buildId);
+      const logId = asNumber(args.logId);
+      if (!buildId || buildId < 1) {
+        throw new Error("buildId m\xE5ste vara ett positivt tal.");
+      }
+      if (logId) {
+        const logData = await getBuildLog(
+          config2,
+          resolvedProject,
+          buildId,
+          logId,
+          asNumber(args.maxLines) ?? 500
+        );
+        return toTextResult({
+          project: resolvedProject,
+          ...logData
+        });
+      }
+      const [build, timeline] = await Promise.all([
+        getBuild(config2, resolvedProject, buildId),
+        getBuildTimeline(config2, resolvedProject, buildId).catch(() => ({ records: [] }))
+      ]);
+      const records = (timeline.records ?? []).map((rec) => ({
+        id: rec.id,
+        name: rec.name,
+        type: rec.type,
+        state: rec.state,
+        result: rec.result,
+        errorCount: rec.errorCount,
+        warningCount: rec.warningCount,
+        logId: rec.log?.id,
+        issues: rec.issues
+      }));
+      return toTextResult({
+        project: resolvedProject,
+        buildId,
+        buildNumber: build.buildNumber,
+        status: build.status,
+        result: build.result,
+        records
+      });
+    }
+    case "ado_list_work_item_comments": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const workItemId = asNumber(args.workItemId);
+      if (!workItemId || workItemId < 1) {
+        throw new Error("workItemId m\xE5ste vara ett positivt tal.");
+      }
+      const response = await listWorkItemComments(
+        config2,
+        resolvedProject,
+        workItemId,
+        asNumber(args.top) ?? 50,
+        args.includeDeleted === true
+      );
+      return toTextResult({
+        project: resolvedProject,
+        workItemId,
+        totalCount: response.totalCount ?? response.count ?? response.comments?.length ?? 0,
+        comments: (response.comments ?? []).map(mapComment)
+      });
+    }
+    case "ado_add_work_item_comment": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const workItemId = asNumber(args.workItemId);
+      if (!workItemId || workItemId < 1) {
+        throw new Error("workItemId m\xE5ste vara ett positivt tal.");
+      }
+      const title = asString(args.title);
+      const text = asString(args.text);
+      if (!title || !text) {
+        throw new Error("title och text \xE4r obligatoriska.");
+      }
+      const response = await addWorkItemComment(config2, resolvedProject, workItemId, title, text);
+      return toTextResult({
+        action: "created",
+        project: resolvedProject,
+        comment: mapComment(response)
+      });
+    }
+    case "ado_update_work_item_comment": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const workItemId = asNumber(args.workItemId);
+      const commentId = asNumber(args.commentId);
+      if (!workItemId || workItemId < 1) {
+        throw new Error("workItemId m\xE5ste vara ett positivt tal.");
+      }
+      if (!commentId || commentId < 1) {
+        throw new Error("commentId m\xE5ste vara ett positivt tal.");
+      }
+      const title = asString(args.title);
+      const text = asString(args.text);
+      if (!title || !text) {
+        throw new Error("title och text \xE4r obligatoriska.");
+      }
+      const response = await updateWorkItemComment(config2, resolvedProject, workItemId, commentId, title, text);
+      return toTextResult({
+        action: "updated",
+        project: resolvedProject,
+        comment: mapComment(response)
+      });
+    }
+    case "ado_list_test_plans": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const plans = await listTestPlans(config2, resolvedProject, {
+        filterActivePlans: args.filterActivePlans === true ? true : void 0,
+        owner: asString(args.owner),
+        top: asNumber(args.top) ?? 50
+      });
+      return toTextResult({
+        project: resolvedProject,
+        count: plans.length,
+        testPlans: plans.map(mapTestPlan)
+      });
+    }
+    case "ado_list_test_suites": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const planId = asNumber(args.planId);
+      if (!planId || planId < 1) {
+        throw new Error("planId m\xE5ste vara ett positivt tal.");
+      }
+      const asTreeView = args.asTreeView !== false;
+      const suites = await listTestSuites(config2, resolvedProject, planId, { asTreeView });
+      return toTextResult({
+        project: resolvedProject,
+        planId,
+        asTreeView,
+        count: suites.length,
+        suites: suites.map(mapTestSuite)
+      });
+    }
+    case "ado_list_test_points": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const planId = asNumber(args.planId);
+      const suiteId = asNumber(args.suiteId);
+      if (!planId || planId < 1) {
+        throw new Error("planId m\xE5ste vara ett positivt tal.");
+      }
+      if (args.suiteId !== void 0 && (!suiteId || suiteId < 1)) {
+        throw new Error("suiteId m\xE5ste vara ett positivt tal.");
+      }
+      const result = await listPlanTestPoints(config2, resolvedProject, planId, {
+        suiteId,
+        includeChildSuites: args.includeChildSuites === true,
+        outcome: asString(args.outcome),
+        onlyNotPassed: args.onlyNotPassed === true,
+        excludeOutcomes: asStringArray(args.excludeOutcomes),
+        state: asString(args.state),
+        configuration: asString(args.configuration),
+        testCaseId: asNumber(args.testCaseId),
+        configurationId: asNumber(args.configurationId),
+        top: asNumber(args.top) ?? 100
+      });
+      return toTextResult({
+        project: resolvedProject,
+        planId,
+        suiteId: suiteId ?? null,
+        ...result
+      });
+    }
+    case "ado_list_test_cases": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const planId = asNumber(args.planId);
+      const suiteId = asNumber(args.suiteId);
+      if (!planId || planId < 1) {
+        throw new Error("planId m\xE5ste vara ett positivt tal.");
+      }
+      if (!suiteId || suiteId < 1) {
+        throw new Error("suiteId m\xE5ste vara ett positivt tal.");
+      }
+      const includeSteps = args.includeSteps !== false;
+      const testCases = await listSuiteTestCases(config2, resolvedProject, planId, suiteId, {
+        testCaseIds: asNumberArray(args.testCaseIds),
+        top: asNumber(args.top) ?? 100
+      });
+      return toTextResult({
+        project: resolvedProject,
+        planId,
+        suiteId,
+        count: testCases.length,
+        testCases: testCases.map((tc) => mapSuiteTestCase(tc, includeSteps))
+      });
+    }
+    case "ado_get_test_run_results": {
+      const config2 = readConfig();
+      const resolvedProject = ensureProject(asString(args.project), config2);
+      const runId = asNumber(args.runId);
+      const resultId = asNumber(args.resultId);
+      if (!runId || runId < 1) {
+        throw new Error("runId m\xE5ste vara ett positivt tal.");
+      }
+      if (args.resultId !== void 0 && (!resultId || resultId < 1)) {
+        throw new Error("resultId m\xE5ste vara ett positivt tal.");
+      }
+      const results = await getTestRunResults(
+        config2,
+        resolvedProject,
+        runId,
+        resultId,
+        asNumber(args.top) ?? 100
+      );
+      return toTextResult({
+        project: resolvedProject,
+        runId,
+        count: results.length,
+        results: results.map(mapTestRunResult)
+      });
+    }
+    default:
+      throw new Error(`Ok\xE4nt verktyg: ${name}`);
+  }
+}
+
+// src/index.ts
 async function main() {
   await maybeSyncAutoReviewHook().catch((error2) => {
     console.error(`Kunde inte synkronisera auto review-hook: ${truncate(String(error2))}`);
@@ -18371,7 +20624,7 @@ async function main() {
   const server = new Server(
     {
       name: SERVER_NAME,
-      version: "0.1.0"
+      version: "0.2.0"
     },
     {
       capabilities: {
@@ -18382,677 +20635,7 @@ async function main() {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const args = request.params.arguments ?? {};
-    switch (request.params.name) {
-      case "ado_connection_info": {
-        const config2 = readConfig();
-        return toTextResult({
-          server: SERVER_NAME,
-          readonly: false,
-          commentWriteEnabled: true,
-          pullRequestCommentWriteEnabled: true,
-          pullRequestApprovalEnabled: false,
-          pullRequestDeclineEnabled: false,
-          pullRequestVoteEnabled: false,
-          workItemCodeReviewLookupEnabled: true,
-          workItemFieldWriteEnabled: false,
-          baseUrl: config2.baseUrl,
-          apiVersion: config2.apiVersion,
-          commentsApiVersion: config2.commentsApiVersion,
-          defaultProject: config2.defaultProject ?? null,
-          authMode: config2.authMode,
-          authConfigured: config2.authMode !== "anonymous",
-          tools: tools.map((tool) => tool.name)
-        });
-      }
-      case "ado_list_projects": {
-        const config2 = readConfig();
-        const response = await adoRequest(config2, "/_apis/projects");
-        return toTextResult({
-          count: response.count ?? response.value?.length ?? 0,
-          projects: (response.value ?? []).map((project) => ({
-            id: project.id,
-            name: project.name,
-            state: project.state,
-            visibility: project.visibility,
-            lastUpdateTime: project.lastUpdateTime,
-            description: project.description
-          }))
-        });
-      }
-      case "ado_list_repositories": {
-        const config2 = readConfig();
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const response = await adoRequest(
-          config2,
-          `/${encodePathSegment(resolvedProject)}/_apis/git/repositories`
-        );
-        return toTextResult({
-          project: resolvedProject,
-          count: response.count ?? response.value?.length ?? 0,
-          repositories: (response.value ?? []).map((repository) => ({
-            id: repository.id,
-            name: repository.name,
-            defaultBranch: repository.defaultBranch,
-            size: repository.size,
-            remoteUrl: repository.remoteUrl,
-            webUrl: repository.webUrl
-          }))
-        });
-      }
-      case "ado_list_pull_requests": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const response = await listPullRequests(config2, resolvedProject, repository, {
-          status: asString(args.status) ?? "active",
-          sourceRefName: asString(args.sourceRefName),
-          top: asNumber(args.top) ?? 25
-        });
-        return toTextResult({
-          project: resolvedProject,
-          repository,
-          count: response.length,
-          pullRequests: response.map((pullRequest) => ({
-            id: pullRequest.pullRequestId,
-            title: pullRequest.title,
-            status: pullRequest.status,
-            isDraft: pullRequest.isDraft ?? false,
-            creationDate: pullRequest.creationDate,
-            sourceRefName: pullRequest.sourceRefName,
-            targetRefName: pullRequest.targetRefName,
-            createdBy: pullRequest.createdBy?.displayName ?? pullRequest.createdBy?.uniqueName,
-            reviewers: (pullRequest.reviewers ?? []).map((reviewer) => ({
-              name: reviewer.displayName,
-              vote: reviewer.vote
-            }))
-          }))
-        });
-      }
-      case "ado_get_pull_request": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const pullRequestId = asNumber(args.pullRequestId);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!pullRequestId || pullRequestId < 1) {
-          throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const pullRequest = await getPullRequest(config2, resolvedProject, repository, pullRequestId);
-        const relatedWorkItems = await listPullRequestWorkItems(config2, resolvedProject, repository, pullRequestId);
-        return toTextResult({
-          project: resolvedProject,
-          repository,
-          pullRequest: mapPullRequest(pullRequest),
-          relatedWorkItems
-        });
-      }
-      case "ado_get_pull_request_work_items": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const pullRequestId = asNumber(args.pullRequestId);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!pullRequestId || pullRequestId < 1) {
-          throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const relatedWorkItems = await listPullRequestWorkItems(config2, resolvedProject, repository, pullRequestId);
-        return toTextResult({
-          project: resolvedProject,
-          repository,
-          pullRequestId,
-          count: relatedWorkItems.length,
-          workItems: relatedWorkItems
-        });
-      }
-      case "ado_list_pull_request_commits": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const pullRequestId = asNumber(args.pullRequestId);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!pullRequestId || pullRequestId < 1) {
-          throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const response = await adoRequest(
-          config2,
-          `/${encodePathSegment(resolvedProject)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/commits`,
-          void 0,
-          {
-            "$top": asNumber(args.top) ?? 100
-          }
-        );
-        const commits = normalizeCollection(response);
-        return toTextResult({
-          project: resolvedProject,
-          repository,
-          pullRequestId,
-          count: commits.length,
-          commits: commits.map((commit) => ({
-            commitId: commit.commitId,
-            comment: commit.comment,
-            author: commit.author,
-            committer: commit.committer,
-            changeCounts: commit.changeCounts ?? {},
-            remoteUrl: commit.remoteUrl,
-            url: commit.url
-          }))
-        });
-      }
-      case "ado_get_pull_request_diff": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const pullRequestId = asNumber(args.pullRequestId);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!pullRequestId || pullRequestId < 1) {
-          throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const diffResult = await getPullRequestDiffResult(config2, resolvedProject, repository, pullRequestId, {
-          top: asNumber(args.top) ?? 200,
-          maxFiles: asNumber(args.maxFiles) ?? 20,
-          maxPatchLines: asNumber(args.maxPatchLines) ?? 400
-        });
-        return toTextResult({
-          project: resolvedProject,
-          repository,
-          pullRequestId,
-          title: diffResult.pullRequest.title,
-          sourceCommitId: diffResult.sourceCommitId,
-          targetCommitId: diffResult.targetCommitId,
-          diffSummary: diffResult.diffSummary,
-          includedFileCount: diffResult.files.length,
-          files: diffResult.files
-        });
-      }
-      case "ado_list_pull_request_threads": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const pullRequestId = asNumber(args.pullRequestId);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!pullRequestId || pullRequestId < 1) {
-          throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const threads = await listPullRequestThreads(config2, resolvedProject, repository, pullRequestId);
-        return toTextResult({
-          project: resolvedProject,
-          repository,
-          pullRequestId,
-          count: threads.length,
-          threads: threads.map(mapPullRequestThread)
-        });
-      }
-      case "ado_add_pull_request_comment": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const pullRequestId = asNumber(args.pullRequestId);
-        const title = asString(args.title) ?? DEFAULT_PR_REVIEW_TITLE;
-        const text = asString(args.text);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!pullRequestId || pullRequestId < 1) {
-          throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
-        }
-        if (!text) {
-          throw new Error("text \xE4r obligatorisk.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const response = await addPullRequestComment(config2, resolvedProject, repository, pullRequestId, title, text);
-        return toTextResult({
-          action: "created",
-          project: resolvedProject,
-          repository,
-          pullRequestId,
-          thread: mapPullRequestThread(response)
-        });
-      }
-      case "ado_update_pull_request_comment": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const pullRequestId = asNumber(args.pullRequestId);
-        const threadId = asNumber(args.threadId);
-        const commentId = asNumber(args.commentId);
-        const title = asString(args.title) ?? DEFAULT_PR_REVIEW_TITLE;
-        const text = asString(args.text);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!pullRequestId || pullRequestId < 1) {
-          throw new Error("pullRequestId m\xE5ste vara ett positivt tal.");
-        }
-        if (!threadId || threadId < 1) {
-          throw new Error("threadId m\xE5ste vara ett positivt tal.");
-        }
-        if (!commentId || commentId < 1) {
-          throw new Error("commentId m\xE5ste vara ett positivt tal.");
-        }
-        if (!text) {
-          throw new Error("text \xE4r obligatorisk.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        await assertPullRequestCommentIsAiGenerated(config2, resolvedProject, repository, pullRequestId, threadId, commentId);
-        const response = await updatePullRequestComment(
-          config2,
-          resolvedProject,
-          repository,
-          pullRequestId,
-          threadId,
-          commentId,
-          title,
-          text
-        );
-        return toTextResult({
-          action: "updated",
-          project: resolvedProject,
-          repository,
-          pullRequestId,
-          threadId,
-          comment: mapPullRequestComment(response)
-        });
-      }
-      case "ado_get_commit_diff": {
-        const config2 = readConfig();
-        const repository = asString(args.repository);
-        const commitId = asString(args.commitId);
-        if (!repository) {
-          throw new Error("repository \xE4r obligatorisk.");
-        }
-        if (!commitId) {
-          throw new Error("commitId \xE4r obligatorisk.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const maxFiles = Math.min(asNumber(args.maxFiles) ?? 20, 100);
-        const maxPatchLines = Math.min(asNumber(args.maxPatchLines) ?? 400, 2e3);
-        const commit = await getCommit(config2, resolvedProject, repository, commitId);
-        const commitChanges = await getCommitChanges(config2, resolvedProject, repository, commitId, asNumber(args.top) ?? 200);
-        const parentCommitId = commit.parents?.[0];
-        const files = await buildReviewDiffFiles(
-          config2,
-          resolvedProject,
-          repository,
-          commitChanges.changes ?? commit.changes ?? [],
-          parentCommitId,
-          commitId,
-          maxFiles,
-          maxPatchLines
-        );
-        return toTextResult({
-          project: resolvedProject,
-          repository,
-          commit: {
-            commitId: commit.commitId,
-            comment: commit.comment,
-            author: commit.author,
-            committer: commit.committer,
-            parents: commit.parents ?? [],
-            remoteUrl: commit.remoteUrl,
-            url: commit.url,
-            changeCounts: commitChanges.changeCounts ?? commit.changeCounts ?? {}
-          },
-          files
-        });
-      }
-      case "ado_query_wiql": {
-        const config2 = readConfig();
-        const query = asString(args.query);
-        if (!query) {
-          throw new Error("query \xE4r obligatorisk.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const response = await adoRequest(
-          config2,
-          `/${encodePathSegment(resolvedProject)}/_apis/wit/wiql`,
-          {
-            method: "POST",
-            body: JSON.stringify({ query })
-          }
-        );
-        return toTextResult({
-          project: resolvedProject,
-          queryType: response.queryType,
-          queryResultType: response.queryResultType,
-          asOf: response.asOf,
-          columns: (response.columns ?? []).map((column) => ({
-            name: column.name,
-            referenceName: column.referenceName
-          })),
-          workItemIds: (response.workItems ?? []).map((workItem) => workItem.id)
-        });
-      }
-      case "ado_get_work_items": {
-        const config2 = readConfig();
-        const ids = asNumberArray(args.ids);
-        if (!ids || ids.length === 0) {
-          throw new Error("ids m\xE5ste inneh\xE5lla minst ett work item-id.");
-        }
-        const fields = asStringArray(args.fields);
-        const expand = asString(args.expand);
-        const response = await adoRequest(
-          config2,
-          "/_apis/wit/workitems",
-          void 0,
-          {
-            ids: ids.join(","),
-            fields: fields?.join(","),
-            "$expand": expand
-          }
-        );
-        return toTextResult({
-          count: response.count ?? response.value?.length ?? 0,
-          workItems: (response.value ?? []).map((workItem) => mapWorkItem(workItem, expand === "relations" || expand === "all"))
-        });
-      }
-      case "ado_get_work_item_code_links": {
-        const config2 = readConfig();
-        const workItemId = asNumber(args.workItemId);
-        if (!workItemId || workItemId < 1) {
-          throw new Error("workItemId m\xE5ste vara ett positivt tal.");
-        }
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const workItem = await getWorkItem(config2, resolvedProject, workItemId, "relations");
-        const relations = workItem.relations ?? [];
-        const includeActivePullRequests = args.includeActivePullRequests === true;
-        const directCommitLinks = /* @__PURE__ */ new Map();
-        const pullRequestLinks = /* @__PURE__ */ new Map();
-        const invalidDirectCommitLinks = [];
-        for (const relation of relations) {
-          const parsed = parseGitArtifactUrl(relation.url);
-          if (!parsed) {
-            continue;
-          }
-          if (parsed.artifactType === "commit" && parsed.commitId) {
-            const normalizedCommitId = normalizeCommitId(parsed.commitId);
-            if (!isGitCommitId(normalizedCommitId)) {
-              invalidDirectCommitLinks.push({
-                relationName: relation.attributes?.name,
-                repositoryId: parsed.repositoryId,
-                commitId: parsed.commitId,
-                reason: "Ogiltigt commit-id i work item-relation."
-              });
-              continue;
-            }
-            directCommitLinks.set(`${parsed.repositoryId}:${normalizedCommitId}`, {
-              repositoryId: parsed.repositoryId,
-              projectId: parsed.projectId,
-              commitId: normalizedCommitId,
-              relation
-            });
-          }
-          if (parsed.artifactType === "pullRequest") {
-            pullRequestLinks.set(`${parsed.repositoryId}:${parsed.pullRequestId}`, {
-              repositoryId: parsed.repositoryId,
-              projectId: parsed.projectId,
-              pullRequestId: parsed.pullRequestId,
-              relation
-            });
-          }
-        }
-        const pullRequestResults = await Promise.all(
-          [...pullRequestLinks.values()].map(async (link) => {
-            const pullRequest = await getPullRequest(config2, resolvedProject, link.repositoryId, link.pullRequestId);
-            const status = (pullRequest.status ?? "").toLowerCase();
-            const include = status === "completed" || includeActivePullRequests && status === "active";
-            const commitsResponse = include ? await adoRequest(
-              config2,
-              `/${encodePathSegment(resolvedProject)}/_apis/git/repositories/${encodePathSegment(link.repositoryId)}/pullRequests/${link.pullRequestId}/commits`,
-              void 0,
-              {
-                "$top": 200
-              }
-            ) : [];
-            const commits = normalizeCollection(commitsResponse);
-            const reviewCommitIds = include ? collectPullRequestReviewCommitIds(pullRequest, commits) : [];
-            return {
-              include,
-              status,
-              relationName: link.relation.attributes?.name,
-              repositoryId: link.repositoryId,
-              sortTimestamp: getPullRequestSortTimestamp(pullRequest),
-              reviewCommitIds,
-              deduplicationKeys: include ? getPullRequestDeduplicationKeys(pullRequest, reviewCommitIds) : [],
-              pullRequest: mapPullRequest(pullRequest),
-              commits: commits.map((commit) => ({
-                commitId: commit.commitId,
-                comment: commit.comment,
-                author: commit.author,
-                committer: commit.committer,
-                remoteUrl: commit.remoteUrl,
-                url: commit.url
-              }))
-            };
-          })
-        );
-        const deduplicationRepresentatives = /* @__PURE__ */ new Map();
-        const coveredCommitIds = /* @__PURE__ */ new Map();
-        const duplicatePullRequests = [];
-        const completedPullRequestResults = pullRequestResults.filter((item) => item.include);
-        const optimizedPullRequestResults = completedPullRequestResults.sort((left, right) => {
-          if (right.sortTimestamp !== left.sortTimestamp) {
-            return right.sortTimestamp - left.sortTimestamp;
-          }
-          return (right.pullRequest.id ?? 0) - (left.pullRequest.id ?? 0);
-        }).filter((item) => {
-          const matchedBy = item.deduplicationKeys.filter((key) => deduplicationRepresentatives.has(key));
-          if (matchedBy.length === 0) {
-            for (const key of item.deduplicationKeys) {
-              deduplicationRepresentatives.set(key, {
-                pullRequestId: item.pullRequest.id,
-                title: item.pullRequest.title
-              });
-            }
-            for (const commitId of item.reviewCommitIds) {
-              const existingPullRequestIds = coveredCommitIds.get(commitId) ?? [];
-              coveredCommitIds.set(
-                commitId,
-                item.pullRequest.id ? [.../* @__PURE__ */ new Set([...existingPullRequestIds, item.pullRequest.id])] : existingPullRequestIds
-              );
-            }
-            return true;
-          }
-          const representative = deduplicationRepresentatives.get(matchedBy[0]);
-          duplicatePullRequests.push({
-            relationName: item.relationName,
-            repositoryId: item.repositoryId,
-            pullRequestId: item.pullRequest.id,
-            title: item.pullRequest.title,
-            status: item.status,
-            duplicateOfPullRequestId: representative?.pullRequestId,
-            duplicateOfTitle: representative?.title,
-            matchedBy
-          });
-          return false;
-        });
-        const directCommitLinksToReview = [...directCommitLinks.values()];
-        const skippedDirectCommits = directCommitLinksToReview.filter((link) => coveredCommitIds.has(link.commitId)).map((link) => ({
-          relationName: link.relation.attributes?.name,
-          repositoryId: link.repositoryId,
-          commitId: link.commitId,
-          coveredByPullRequestIds: coveredCommitIds.get(link.commitId) ?? [],
-          reason: "Commiten t\xE4cks redan av en vald pull request."
-        }));
-        const directCommitResults = await Promise.all(
-          directCommitLinksToReview.filter((link) => !coveredCommitIds.has(link.commitId)).map(async (link) => {
-            const commit = await getCommit(config2, resolvedProject, link.repositoryId, link.commitId);
-            return {
-              relationName: link.relation.attributes?.name,
-              repositoryId: link.repositoryId,
-              commitId: commit.commitId,
-              comment: commit.comment,
-              author: commit.author,
-              committer: commit.committer,
-              parents: commit.parents ?? [],
-              remoteUrl: commit.remoteUrl,
-              url: commit.url
-            };
-          })
-        );
-        return toTextResult({
-          workItem: mapWorkItem(workItem, true),
-          optimization: {
-            completedPullRequestsBeforeDeduplication: completedPullRequestResults.length,
-            completedPullRequestsAfterDeduplication: optimizedPullRequestResults.length,
-            duplicatePullRequestsSkipped: duplicatePullRequests.length,
-            directCommitsBeforeDeduplication: directCommitLinks.size,
-            directCommitsAfterDeduplication: directCommitResults.length,
-            directCommitsSkippedBecauseCoveredByPullRequest: skippedDirectCommits.length,
-            directCommitsSkippedBecauseInvalidRelation: invalidDirectCommitLinks.length
-          },
-          completedPullRequests: optimizedPullRequestResults.map((item) => ({
-            relationName: item.relationName,
-            repositoryId: item.repositoryId,
-            pullRequest: item.pullRequest,
-            commits: item.commits,
-            reviewCommitIds: item.reviewCommitIds
-          })),
-          skippedPullRequests: pullRequestResults.filter((item) => !item.include).map((item) => ({
-            relationName: item.relationName,
-            repositoryId: item.repositoryId,
-            pullRequestId: item.pullRequest.id,
-            title: item.pullRequest.title,
-            status: item.status
-          })),
-          duplicatePullRequests,
-          directCommits: directCommitResults,
-          skippedDirectCommits: [...skippedDirectCommits, ...invalidDirectCommitLinks]
-        });
-      }
-      case "ado_list_builds": {
-        const config2 = readConfig();
-        const resolvedProject = ensureProject(asString(args.project), config2);
-        const definitionIds = asNumberArray(args.definitionIds);
-        const response = await adoRequest(
-          config2,
-          `/${encodePathSegment(resolvedProject)}/_apis/build/builds`,
-          void 0,
-          {
-            "$top": asNumber(args.top) ?? 25,
-            branchName: asString(args.branchName),
-            statusFilter: asString(args.statusFilter),
-            definitions: definitionIds?.join(",")
-          }
-        );
-        return toTextResult({
-          project: resolvedProject,
-          count: response.count ?? response.value?.length ?? 0,
-          builds: (response.value ?? []).map((build) => ({
-            id: build.id,
-            buildNumber: build.buildNumber,
-            status: build.status,
-            result: build.result,
-            sourceBranch: build.sourceBranch,
-            queueTime: build.queueTime,
-            startTime: build.startTime,
-            finishTime: build.finishTime,
-            definition: build.definition?.name,
-            requestedFor: build.requestedFor?.displayName
-          }))
-        });
-      }
-      case "ado_list_work_item_comments": {
-        const config2 = readConfig();
-        const resolvedProject = ensureProject(void 0, config2);
-        const workItemId = asNumber(args.workItemId);
-        if (!workItemId || workItemId < 1) {
-          throw new Error("workItemId m\xE5ste vara ett positivt tal.");
-        }
-        const response = await adoRequest(
-          config2,
-          `/${encodePathSegment(resolvedProject)}/_apis/wit/workItems/${workItemId}/comments`,
-          void 0,
-          {
-            "api-version": config2.commentsApiVersion,
-            "$top": asNumber(args.top) ?? 50,
-            includeDeleted: args.includeDeleted === true ? "true" : void 0
-          }
-        );
-        return toTextResult({
-          workItemId,
-          totalCount: response.totalCount ?? response.count ?? response.comments?.length ?? 0,
-          comments: (response.comments ?? []).map(mapComment)
-        });
-      }
-      case "ado_add_work_item_comment": {
-        const config2 = readConfig();
-        const resolvedProject = ensureProject(void 0, config2);
-        const workItemId = asNumber(args.workItemId);
-        if (!workItemId || workItemId < 1) {
-          throw new Error("workItemId m\xE5ste vara ett positivt tal.");
-        }
-        const title = asString(args.title);
-        const text = asString(args.text);
-        if (!title || !text) {
-          throw new Error("title och text \xE4r obligatoriska.");
-        }
-        const response = await adoRequest(
-          config2,
-          `/${encodePathSegment(resolvedProject)}/_apis/wit/workItems/${workItemId}/comments`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              text: formatAiGeneratedWorkItemComment(title, text)
-            })
-          },
-          {
-            "api-version": config2.commentsApiVersion
-          }
-        );
-        return toTextResult({
-          action: "created",
-          comment: mapComment(response)
-        });
-      }
-      case "ado_update_work_item_comment": {
-        const config2 = readConfig();
-        const resolvedProject = ensureProject(void 0, config2);
-        const workItemId = asNumber(args.workItemId);
-        const commentId = asNumber(args.commentId);
-        if (!workItemId || workItemId < 1) {
-          throw new Error("workItemId m\xE5ste vara ett positivt tal.");
-        }
-        if (!commentId || commentId < 1) {
-          throw new Error("commentId m\xE5ste vara ett positivt tal.");
-        }
-        const title = asString(args.title);
-        const text = asString(args.text);
-        if (!title || !text) {
-          throw new Error("title och text \xE4r obligatoriska.");
-        }
-        await assertWorkItemCommentIsAiGenerated(config2, resolvedProject, workItemId, commentId);
-        const response = await adoRequest(
-          config2,
-          `/${encodePathSegment(resolvedProject)}/_apis/wit/workItems/${workItemId}/comments/${commentId}`,
-          {
-            method: "PATCH",
-            body: JSON.stringify({
-              text: formatAiGeneratedWorkItemComment(title, text)
-            })
-          },
-          {
-            "api-version": config2.commentsApiVersion
-          }
-        );
-        return toTextResult({
-          action: "updated",
-          comment: mapComment(response)
-        });
-      }
-      default:
-        throw new Error(`Ok\xE4nt verktyg: ${request.params.name}`);
-    }
+    return handleToolCall(request.params.name, args);
   });
   const transport = new StdioServerTransport();
   await server.connect(transport);
