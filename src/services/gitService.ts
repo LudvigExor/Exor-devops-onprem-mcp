@@ -1,5 +1,5 @@
 import { createTwoFilesPatch } from "diff";
-import { adoRequest } from "../client/adoClient.js";
+import { AdoHttpError, adoRequest } from "../client/adoClient.js";
 import type {
   CollectionListResponse,
   GitBranchResponse,
@@ -214,15 +214,31 @@ export async function buildReviewDiffFiles(
         const shouldReadOld = !isAdd && !!oldCommitId;
         const shouldReadNew = !isDelete;
 
-        const [oldItem, newItem] = await Promise.all([
+        const [oldResult, newResult] = await Promise.allSettled([
           shouldReadOld && originalPath && oldCommitId
-            ? getGitItemAtCommit(config, project, repository, originalPath, oldCommitId).catch(() => undefined)
+            ? getGitItemAtCommit(config, project, repository, originalPath, oldCommitId)
             : Promise.resolve(undefined),
           shouldReadNew && currentPath
-            ? getGitItemAtCommit(config, project, repository, currentPath, newCommitId).catch(() => undefined)
+            ? getGitItemAtCommit(config, project, repository, currentPath, newCommitId)
             : Promise.resolve(undefined),
         ]);
 
+        const failures = [
+          oldResult.status === "rejected" ? `gammal version: ${String(oldResult.reason)}` : undefined,
+          newResult.status === "rejected" ? `ny version: ${String(newResult.reason)}` : undefined,
+        ].filter(Boolean);
+        if (failures.length > 0) {
+          return {
+            path: currentPath ?? originalPath ?? null,
+            originalPath: originalPath ?? null,
+            changeType,
+            skipped: true,
+            skippedReason: `Kunde inte läsa filen (${failures.join("; ")}).`,
+          };
+        }
+
+        const oldItem = oldResult.status === "fulfilled" ? oldResult.value : undefined;
+        const newItem = newResult.status === "fulfilled" ? newResult.value : undefined;
         if ((oldItem && !isTextReviewableItem(oldItem)) || (newItem && !isTextReviewableItem(newItem))) {
           return {
             path: currentPath ?? originalPath ?? null,
@@ -424,13 +440,27 @@ export async function getPullRequestFileDiff(
     throw new Error("Pull request saknar commit-information.");
   }
 
+  const readVersion = async (commitId: string, label: string) => {
+    try {
+      return await getGitItemAtCommit(config, project, repository, filePath, commitId);
+    } catch (error) {
+      if (error instanceof AdoHttpError && error.status === 404) {
+        return undefined;
+      }
+      throw new Error(`Kunde inte läsa ${label} av '${filePath}' (${commitId}): ${String(error)}`);
+    }
+  };
   const [oldItem, newItem] = await Promise.all([
-    getGitItemAtCommit(config, project, repository, filePath, targetCommitId).catch(() => undefined),
-    getGitItemAtCommit(config, project, repository, filePath, sourceCommitId).catch(() => undefined),
+    readVersion(targetCommitId, "gammal version"),
+    readVersion(sourceCommitId, "ny version"),
   ]);
 
   if (!oldItem && !newItem) {
     throw new Error(`Filen '${filePath}' hittades inte i pull requestens commits.`);
+  }
+
+  if ((oldItem && !isTextReviewableItem(oldItem)) || (newItem && !isTextReviewableItem(newItem))) {
+    throw new Error(`Filen '${filePath}' är binär, en bild eller saknar textinnehåll.`);
   }
 
   const oldContent = oldItem?.content ?? "";

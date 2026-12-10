@@ -1,6 +1,6 @@
 {
   "name": "exor-devops-onprem-mcp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": false,
   "description": "MCP server for Azure DevOps Server on-prem",
   "type": "module",

@@ -15933,6 +15933,14 @@ function buildUrl(config2, path4, query = {}) {
 
 // src/client/adoClient.ts
 var execFileAsync = promisify(execFile);
+var AdoHttpError = class extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+    this.name = "AdoHttpError";
+  }
+  status;
+};
 async function execPowerShellEncodedScript(encodedScript, env, timeoutMs) {
   const shells = process.platform === "win32" ? ["pwsh", "powershell.exe"] : ["pwsh"];
   let lastError;
@@ -15965,6 +15973,7 @@ async function powershellAdoRequest(config2, path4, init, query) {
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $headers = @{ Accept = 'application/json' }
 $params = @{
   Uri = $env:REQUEST_URL
@@ -15979,7 +15988,15 @@ if ($env:REQUEST_BODY) {
   $params['ContentType'] = 'application/json'
   $params['Body'] = $env:REQUEST_BODY
 }
-$response = Invoke-RestMethod @params
+try {
+  $response = Invoke-RestMethod @params
+} catch {
+  if ($null -ne $_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
+    [Console]::Error.Write('ADO_HTTP_404')
+    exit 1
+  }
+  throw
+}
 if ($null -eq $response) {
   [Console]::Out.Write('null')
 } else {
@@ -15987,23 +16004,32 @@ if ($null -eq $response) {
 }
 `;
   const encodedScript = Buffer.from(script, "utf16le").toString("base64");
-  const { stdout, stderr } = await execPowerShellEncodedScript(
-    encodedScript,
-    {
-      ...process.env,
-      REQUEST_URL: url,
-      REQUEST_METHOD: method,
-      REQUEST_BODY: body
-    },
-    timeoutMs
-  );
+  let result;
+  try {
+    result = await execPowerShellEncodedScript(
+      encodedScript,
+      {
+        ...process.env,
+        REQUEST_URL: url,
+        REQUEST_METHOD: method,
+        REQUEST_BODY: body
+      },
+      timeoutMs
+    );
+  } catch (error2) {
+    if (error2.stderr?.trim() === "ADO_HTTP_404") {
+      throw new AdoHttpError(404, "Azure DevOps-anrop misslyckades (404).");
+    }
+    throw error2;
+  }
+  const { stdout, stderr } = result;
   if (stderr?.trim()) {
     throw new Error(truncate(stderr.trim()));
   }
   try {
     return JSON.parse(stdout);
   } catch (error2) {
-    throw new Error(`Kunde inte tolka JSON-svar fr\xE5n PowerShell-anrop: ${truncate(stdout)} (${truncate(String(error2))})`);
+    throw new Error(`Kunde inte tolka JSON-svar fr\xE5n PowerShell-anrop: ${truncate(String(error2))}`);
   }
 }
 async function adoRequest(config2, path4, init, query) {
@@ -16029,7 +16055,7 @@ async function adoRequest(config2, path4, init, query) {
     });
     if (!response.ok) {
       const body = truncate(await response.text());
-      throw new Error(`Azure DevOps-anrop misslyckades (${response.status} ${response.statusText}): ${body}`);
+      throw new AdoHttpError(response.status, `Azure DevOps-anrop misslyckades (${response.status} ${response.statusText}): ${body}`);
     }
     return await response.json();
   } catch (error2) {
@@ -17270,10 +17296,25 @@ async function buildReviewDiffFiles(config2, project, repository, changes, oldCo
         const isDelete = changeType.includes("delete");
         const shouldReadOld = !isAdd && !!oldCommitId;
         const shouldReadNew = !isDelete;
-        const [oldItem, newItem] = await Promise.all([
-          shouldReadOld && originalPath && oldCommitId ? getGitItemAtCommit(config2, project, repository, originalPath, oldCommitId).catch(() => void 0) : Promise.resolve(void 0),
-          shouldReadNew && currentPath ? getGitItemAtCommit(config2, project, repository, currentPath, newCommitId).catch(() => void 0) : Promise.resolve(void 0)
+        const [oldResult, newResult] = await Promise.allSettled([
+          shouldReadOld && originalPath && oldCommitId ? getGitItemAtCommit(config2, project, repository, originalPath, oldCommitId) : Promise.resolve(void 0),
+          shouldReadNew && currentPath ? getGitItemAtCommit(config2, project, repository, currentPath, newCommitId) : Promise.resolve(void 0)
         ]);
+        const failures = [
+          oldResult.status === "rejected" ? `gammal version: ${String(oldResult.reason)}` : void 0,
+          newResult.status === "rejected" ? `ny version: ${String(newResult.reason)}` : void 0
+        ].filter(Boolean);
+        if (failures.length > 0) {
+          return {
+            path: currentPath ?? originalPath ?? null,
+            originalPath: originalPath ?? null,
+            changeType,
+            skipped: true,
+            skippedReason: `Kunde inte l\xE4sa filen (${failures.join("; ")}).`
+          };
+        }
+        const oldItem = oldResult.status === "fulfilled" ? oldResult.value : void 0;
+        const newItem = newResult.status === "fulfilled" ? newResult.value : void 0;
         if (oldItem && !isTextReviewableItem(oldItem) || newItem && !isTextReviewableItem(newItem)) {
           return {
             path: currentPath ?? originalPath ?? null,
@@ -17429,12 +17470,25 @@ async function getPullRequestFileDiff(config2, project, repository, pullRequestI
   if (!sourceCommitId || !targetCommitId) {
     throw new Error("Pull request saknar commit-information.");
   }
+  const readVersion = async (commitId, label) => {
+    try {
+      return await getGitItemAtCommit(config2, project, repository, filePath, commitId);
+    } catch (error2) {
+      if (error2 instanceof AdoHttpError && error2.status === 404) {
+        return void 0;
+      }
+      throw new Error(`Kunde inte l\xE4sa ${label} av '${filePath}' (${commitId}): ${String(error2)}`);
+    }
+  };
   const [oldItem, newItem] = await Promise.all([
-    getGitItemAtCommit(config2, project, repository, filePath, targetCommitId).catch(() => void 0),
-    getGitItemAtCommit(config2, project, repository, filePath, sourceCommitId).catch(() => void 0)
+    readVersion(targetCommitId, "gammal version"),
+    readVersion(sourceCommitId, "ny version")
   ]);
   if (!oldItem && !newItem) {
     throw new Error(`Filen '${filePath}' hittades inte i pull requestens commits.`);
+  }
+  if (oldItem && !isTextReviewableItem(oldItem) || newItem && !isTextReviewableItem(newItem)) {
+    throw new Error(`Filen '${filePath}' \xE4r bin\xE4r, en bild eller saknar textinneh\xE5ll.`);
   }
   const oldContent = oldItem?.content ?? "";
   const newContent = newItem?.content ?? "";
@@ -20637,7 +20691,7 @@ async function main() {
   const server = new Server(
     {
       name: SERVER_NAME,
-      version: "0.2.1"
+      version: "0.2.2"
     },
     {
       capabilities: {

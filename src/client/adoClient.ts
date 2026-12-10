@@ -6,6 +6,13 @@ import { truncate } from "../utils/text.js";
 
 const execFileAsync = promisify(execFile);
 
+export class AdoHttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = "AdoHttpError";
+  }
+}
+
 export async function execPowerShellEncodedScript(
   encodedScript: string,
   env: NodeJS.ProcessEnv,
@@ -50,6 +57,7 @@ export async function powershellAdoRequest<T>(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $headers = @{ Accept = 'application/json' }
 $params = @{
   Uri = $env:REQUEST_URL
@@ -64,7 +72,15 @@ if ($env:REQUEST_BODY) {
   $params['ContentType'] = 'application/json'
   $params['Body'] = $env:REQUEST_BODY
 }
-$response = Invoke-RestMethod @params
+try {
+  $response = Invoke-RestMethod @params
+} catch {
+  if ($null -ne $_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
+    [Console]::Error.Write('ADO_HTTP_404')
+    exit 1
+  }
+  throw
+}
 if ($null -eq $response) {
   [Console]::Out.Write('null')
 } else {
@@ -72,16 +88,25 @@ if ($null -eq $response) {
 }
 `;
   const encodedScript = Buffer.from(script, "utf16le").toString("base64");
-  const { stdout, stderr } = await execPowerShellEncodedScript(
-    encodedScript,
-    {
-      ...process.env,
-      REQUEST_URL: url,
-      REQUEST_METHOD: method,
-      REQUEST_BODY: body,
-    },
-    timeoutMs,
-  );
+  let result: Awaited<ReturnType<typeof execPowerShellEncodedScript>>;
+  try {
+    result = await execPowerShellEncodedScript(
+      encodedScript,
+      {
+        ...process.env,
+        REQUEST_URL: url,
+        REQUEST_METHOD: method,
+        REQUEST_BODY: body,
+      },
+      timeoutMs,
+    );
+  } catch (error) {
+    if ((error as { stderr?: string }).stderr?.trim() === "ADO_HTTP_404") {
+      throw new AdoHttpError(404, "Azure DevOps-anrop misslyckades (404).");
+    }
+    throw error;
+  }
+  const { stdout, stderr } = result;
 
   if (stderr?.trim()) {
     throw new Error(truncate(stderr.trim()));
@@ -90,7 +115,7 @@ if ($null -eq $response) {
   try {
     return JSON.parse(stdout) as T;
   } catch (error) {
-    throw new Error(`Kunde inte tolka JSON-svar från PowerShell-anrop: ${truncate(stdout)} (${truncate(String(error))})`);
+    throw new Error(`Kunde inte tolka JSON-svar från PowerShell-anrop: ${truncate(String(error))}`);
   }
 }
 
@@ -128,7 +153,7 @@ export async function adoRequest<T>(
 
     if (!response.ok) {
       const body = truncate(await response.text());
-      throw new Error(`Azure DevOps-anrop misslyckades (${response.status} ${response.statusText}): ${body}`);
+      throw new AdoHttpError(response.status, `Azure DevOps-anrop misslyckades (${response.status} ${response.statusText}): ${body}`);
     }
 
     return (await response.json()) as T;
