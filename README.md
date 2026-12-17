@@ -4,7 +4,7 @@ MCP-server för **Azure DevOps Server / TFS on-prem**.
 
 ## Vad den används till
 
-Servern gör det möjligt för Copilot/AI-agenter att:
+Servern gör det möjligt för AI-agenter med MCP-stöd att:
 
 - läsa work items, repositories, pull requests, commits, diffar, källkodsfiler, builds samt testplaner, testsviter, testfall och testutfall (outcomes)
 - posta kommentarer i work items samt svara i PR-trådar
@@ -24,56 +24,30 @@ Servern får **inte**:
 
 ## Krav
 
-- Windows
-- Node.js 20+
-- Nätverksåtkomst till Azure DevOps Server / TFS
-- Ett konto som har rättigheter i miljön
+- Windows, Node.js 20+ och en AI-klient med stöd för lokala MCP-servrar (stdio)
+- Nätverksåtkomst till Azure DevOps Server / TFS och ett konto med rättigheter i miljön
 
-## Installation
+**GitHub Copilot CLI krävs inte för att använda MCP-servern.** Den kan anslutas till andra MCP-klienter. Den valfria automatiska PR-granskningen använder däremot Copilot CLI som standard; se avsnittet om automatisk granskning nedan.
 
-Klona repo:t och kör:
+## Kom igång med en MCP-klient
 
-```powershell
-npm install
-npm test
-npm run build
-```
+1. Klona och bygg servern i PowerShell:
 
-Om du använder **Copilot CLI** och vill ha den inbyggda `/devops`-skillen kan du installera pluginet via marketplace:
+   ```powershell
+   git clone https://github.com/LudvigExor/Exor-devops-onprem-mcp.git
+   cd Exor-devops-onprem-mcp
+   npm install
+   npm run build
+   ```
 
-```powershell
-copilot plugin marketplace add LudvigExor/Exor-devops-onprem-mcp
-copilot plugin install exor-devops-onprem@exor-devops-onprem
-```
+2. Lägg till servern i AI-klientens MCP-konfiguration. Använd `examples\.mcp.json` som exempel och anpassa formatet och platsen efter klienten: vissa använder `servers`, andra `mcpServers`. Kopiera inte över en befintlig konfiguration; slå ihop serverposten med det som redan finns.
+3. Ändra sökvägen i `args` till den absoluta sökvägen till din klons `dist\index.js`. Ange collection-adressen i `ADO_BASE_URL` och vid behov projektnamnet i `ADO_DEFAULT_PROJECT`. I JSON måste backslash skrivas som `\\`.
+4. Exemplet använder Windows-inloggningen (`ADO_USE_DEFAULT_CREDENTIALS=true`). Kontakta administratören om annan autentisering behövs. Lägg aldrig PAT eller andra hemligheter i ett repo.
+5. Starta om klienten eller MCP-servern och be agenten exempelvis: `Visa work item 12345`.
 
-Det här steget krävs för `/devops`-skillen.
+Vissa klienter läser projektets `.mcp.json`; andra behöver konfigureras via klientens inställningar eller en annan fil. Följ klientens instruktioner. Om du använder en lokal konfigurationsfil med personliga inställningar, undvik att checka in den i repo:t.
 
-När pluginet väl är installerat kan det uppdateras med:
-
-```powershell
-copilot plugin update exor-devops-onprem
-```
-
-För lokal utveckling eller test går det fortfarande att installera direkt från sökväg:
-
-```powershell
-copilot plugin install C:\path\to\Exor-devops-onprem-mcp
-```
-
-Direkt installation från lokal sökväg är främst för utveckling och test.
-
-### Enkelt att komma igång
-
-Plugininstallationen behövs för `/devops`-skillen.
-
-För MCP-serverns anslutningsinställningar gäller:
-
-- **global klientkonfig** (`C:\Users\<din user>\.copilot\mcp-config.json`): rekommenderad plats för standardvärden (URL, auth, auto-review-inställningar)
-- **repo-lokal konfig** (`.mcp.json`): projektunika värden eller overrides
-
-Pluginet läser båda. Repo-lokal konfig kan override:a globala värden.
-
-Vid uppdatering - i pluginets sökväg kör du:
+För att uppdatera en lokal klon, kör i pluginets mapp och starta sedan om MCP-servern eller klienten:
 
 ```powershell
 git pull
@@ -81,26 +55,18 @@ npm install
 npm run build
 ```
 
-## Kom igång
+## Valfritt: skill och plugin för Copilot CLI
 
-Det enklaste är oftast att:
+Repo:t innehåller även en `/devops`-skill i `skills/devops`. Hur skills installeras och anropas beror på klienten; MCP-servern fungerar utan skillen. Om klienten stöder egna skills kan den konfigureras enligt klientens instruktioner.
 
-1. kopiera `examples\.mcp.json` till projektets root - måste heta `.mcp.json`
-2. ändra sökvägen i .mcp.json-filen till din mapp där pluginet lagrats
-3. ändra `ADO_BASE_URL` och eventuellt `ADO_DEFAULT_PROJECT` (till devops on prem URL och projectname i devops)
-4. lägg `.mcp.json` i projektets `.gitignore`
+I **Copilot CLI** kan skillen och pluginet installeras via marketplace:
 
-Om du vill använda **(experimental)** automatisk PR-granskning eller vill ha all DevOps-konfig i klientfilen, kopiera:
-
-```text
-examples\copilot-cli-mcp-config.json
+```powershell
+copilot plugin marketplace add LudvigExor/Exor-devops-onprem-mcp
+copilot plugin install exor-devops-onprem@exor-devops-onprem
 ```
 
-till din lokala klientmapp, till exempel (lägg även i mapparna `.claude`, `.codex`, `.cursor` beroende på vilka du vill använda pluginen i):
-
-```text
-C:\Users\<din user>\.copilot\mcp-config.json
-```
+Uppdatera en sådan installation med `copilot plugin update exor-devops-onprem`. Om din MCP-konfiguration dessutom pekar på en separat lokal klon behöver även den uppdateras och byggas enligt ovan.
 
 ## Setup i ett projekt (valfritt)
 
@@ -118,7 +84,7 @@ npm run setup:prod -- --repo-root C:\path\to\your-project
 
 Det skapar eller uppdaterar repoets `.mcp.json` och ett hanterat block i `AGENTS.md`.
 
-Setup skriver även lokal klientkonfig som standard. Om du uttryckligen vill styra flaggan:
+Setup skriver även användarkonfiguration för flera klienter som standard. Kontrollera resultatet och klientens krav på filplats och format. Om du uttryckligen vill styra flaggan:
 
 ```powershell
 npm run setup:prod -- --repo-root C:\path\to\your-project --write-user-config true
@@ -132,7 +98,7 @@ Om du vill hoppa över skrivning till lokal klientkonfig:
 npm run setup:prod -- --repo-root C:\path\to\your-project --write-user-config false
 ```
 
-## Personlig klientkonfig
+## Valfritt: automatisk PR-granskning
 
 Personliga inställningar för automatisk PR-kodgranskning ska ligga i **din egen lokala MCP-config**, inte i projektets repo.
 
@@ -141,18 +107,18 @@ Använd:
 - `pluginSettings.exor-devops-onprem.automaticCodeReviewPR: true|false`
 - `pluginSettings.exor-devops-onprem.automaticCodeReviewPRCommand` bara om du vill skriva över standardbeteendet med ett eget kommando
 
-Standardbeteendet använder den lokalt installerade **GitHub Copilot CLI** för att generera review-texten.
+Funktionen är experimentell och standardbeteendet kräver den lokalt installerade **GitHub Copilot CLI** för att generera review-texten. Ett annat kommando kan anges med `automaticCodeReviewPRCommand`. Vanliga MCP-verktyg och manuella granskningar kräver inte Copilot CLI.
 
 När `automaticCodeReviewPR=true` använder pluginet en hanterad `pre-push`-hook för att försöka trigga review efter push och närliggande PR-skapande.
 
-## Vilken fil ska innehålla vad?
+## Konfigurationsfiler
 
 | Fil | Rekommenderat innehåll |
 |---|---|
-| `C:\Users\<din user>\.copilot\mcp-config.json` | Standard `mcpServers.exor-devops-onprem` med `env` + `pluginSettings.exor-devops-onprem.*` |
-| `<repo>\.mcp.json` | Repo-lokal `mcpServers/servers`-entry för samma servernamn med projektunika overrides |
+| Klientens MCP-konfiguration | Serverkommando, anslutning och eventuell personlig konfiguration. Filens plats och format beror på klienten. |
+| `<repo>\.mcp.json` | Projektlokal serverkonfiguration om klienten stöder filen. |
 
-Exempel: ha `ADO_BASE_URL` och auth globalt, och bara `ADO_DEFAULT_PROJECT` repo-lokalt om olika repo ska peka på olika projekt.
+Servern läser även inställningar från kända användarfiler och från `.mcp.json` eller `.github/mcp.json` i arbetskatalogen och dess överordnade kataloger. Hur själva servern registreras och startas bestäms av MCP-klienten. För Copilot CLI finns ett exempel i `examples\copilot-cli-mcp-config.json`.
 
 ## Konfiguration
 
@@ -176,7 +142,9 @@ Vanligt minimum är:
 
 ## Tillåt kommentarer
 
-Sätt `pluginSettings.exor-devops-onprem.AllowPostingComments` till `false` i din lokala MCP-konfiguration för att hindra pluginet från att skapa eller uppdatera kommentarer i ärenden och PR:er, inklusive svar i trådar och automatisk PR-granskning. Agenten ska då svara i chatten. Standardvärdet är `true` för befintliga installationer.
+Sätt `ADO_ALLOW_POSTING_COMMENTS` till `false` i MCP-serverns `env` för att hindra servern från att skapa eller uppdatera kommentarer i ärenden och PR:er, inklusive svar i trådar och automatisk PR-granskning. Agenten ska då svara i chatten. Standardvärdet är `true` för befintliga installationer.
+
+Alternativt kan serverns kända lokala konfigurationsfiler använda:
 
 ```json
 {

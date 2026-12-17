@@ -1,6 +1,6 @@
 {
   "name": "exor-devops-onprem",
-  "description": "Azure DevOps Server / TFS on-prem skill bundle for Copilot CLI",
+  "description": "Azure DevOps Server / TFS on-prem MCP server and agent skill",
   "version": "0.2.3",
   "author": {
     "name": "Exor"
