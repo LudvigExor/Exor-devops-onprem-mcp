@@ -15887,8 +15887,8 @@ function allowPostingComments(repoRoot = process.cwd()) {
     if (!existsSync(candidate)) continue;
     try {
       const config2 = readJsonFileSync(candidate);
-      const setting = getPluginSettingsEntry(config2)?.AllowPostingComments;
-      if (setting !== void 0 && setting !== true) return false;
+      const settings = getPluginSettingsEntry(config2);
+      if (settings?.allowPostingComments !== void 0 && settings.allowPostingComments !== true || settings?.AllowPostingComments !== void 0 && settings.AllowPostingComments !== true) return false;
       const value2 = getMatchingServerEntry(config2, resolvePluginRoot())?.env?.ADO_ALLOW_POSTING_COMMENTS;
       if (value2 && !isUnexpandedEnvTemplate(value2) && !parseBooleanFlag(value2, false)) return false;
     } catch {
@@ -15899,7 +15899,7 @@ function allowPostingComments(repoRoot = process.cwd()) {
 }
 function assertCommentPostingAllowed(config2) {
   if (config2.allowPostingComments === false) {
-    throw new Error("Kommentarer \xE4r avst\xE4ngda med AllowPostingComments. Svara i chatten i st\xE4llet.");
+    throw new Error("Kommentarer \xE4r avst\xE4ngda med allowPostingComments. Svara i chatten i st\xE4llet.");
   }
 }
 function readConfigFromValues(values) {
@@ -20726,7 +20726,7 @@ async function main() {
   const server = new Server(
     {
       name: SERVER_NAME,
-      version: "0.2.3"
+      version: "0.2.4"
     },
     {
       capabilities: {

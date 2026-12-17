@@ -24,7 +24,7 @@ describe("comment posting permission", () => {
       () => addWorkItemComment(config, "p", 1, "title", "text"),
       () => updateWorkItemComment(config, "p", 1, 2, "title", "text"),
     ];
-    for (const call of calls) await expect(call()).rejects.toThrow("AllowPostingComments");
+    for (const call of calls) await expect(call()).rejects.toThrow("allowPostingComments");
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -38,7 +38,20 @@ describe("comment posting permission", () => {
     try {
       process.env.ADO_ALLOW_POSTING_COMMENTS = "true";
       writeFileSync(path.join(dir, ".mcp.json"), JSON.stringify({
-        pluginSettings: { "exor-devops-onprem": { AllowPostingComments: false } },
+        pluginSettings: { "exor-devops-onprem": { allowPostingComments: false } },
+      }));
+      expect(allowPostingComments(dir)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the previous setting as a restrictive alias", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "comment-permission-"));
+    try {
+      process.env.ADO_ALLOW_POSTING_COMMENTS = "true";
+      writeFileSync(path.join(dir, ".mcp.json"), JSON.stringify({
+        pluginSettings: { "exor-devops-onprem": { allowPostingComments: true, AllowPostingComments: false } },
       }));
       expect(allowPostingComments(dir)).toBe(false);
     } finally {

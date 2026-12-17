@@ -431,8 +431,9 @@ export function allowPostingComments(repoRoot = process.cwd()): boolean {
     if (!existsSync(candidate)) continue;
     try {
       const config = readJsonFileSync<LocalConfigFile>(candidate);
-      const setting = getPluginSettingsEntry(config)?.AllowPostingComments;
-      if (setting !== undefined && setting !== true) return false;
+      const settings = getPluginSettingsEntry(config);
+      if ((settings?.allowPostingComments !== undefined && settings.allowPostingComments !== true) ||
+          (settings?.AllowPostingComments !== undefined && settings.AllowPostingComments !== true)) return false;
       const value = getMatchingServerEntry(config, resolvePluginRoot())?.env?.ADO_ALLOW_POSTING_COMMENTS;
       if (value && !isUnexpandedEnvTemplate(value) && !parseBooleanFlag(value, false)) return false;
     } catch {
@@ -445,7 +446,7 @@ export function allowPostingComments(repoRoot = process.cwd()): boolean {
 
 export function assertCommentPostingAllowed(config: ServerConfig): void {
   if (config.allowPostingComments === false) {
-    throw new Error("Kommentarer är avstängda med AllowPostingComments. Svara i chatten i stället.");
+    throw new Error("Kommentarer är avstängda med allowPostingComments. Svara i chatten i stället.");
   }
 }
 

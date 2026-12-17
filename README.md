@@ -120,25 +120,41 @@ När `automaticCodeReviewPR=true` använder pluginet en hanterad `pre-push`-hook
 
 Servern läser även inställningar från kända användarfiler och från `.mcp.json` eller `.github/mcp.json` i arbetskatalogen och dess överordnade kataloger. Hur själva servern registreras och startas bestäms av MCP-klienten. För Copilot CLI finns ett exempel i `examples\copilot-cli-mcp-config.json`.
 
-## Konfiguration
+## Inställningar
 
-Servern läser sin anslutning från miljövariabler:
+Exemplen innehåller två format eftersom olika klienter använder olika servernycklar: [examples/.mcp.json](examples/.mcp.json) använder `servers`, medan [examples/copilot-cli-mcp-config.json](examples/copilot-cli-mcp-config.json) använder `mcpServers` och visar de valfria plugininställningarna. Välj ett format som klienten stöder; båda behövs inte. Tomma strängar visar värden som inte är konfigurerade. Ange collection-URL och ändra sökvägen till servern innan du använder ett exempel.
 
-- `ADO_BASE_URL`
-- `ADO_DEFAULT_PROJECT`
-- `ADO_API_VERSION`
-- `ADO_COMMENTS_API_VERSION`
-- `ADO_USE_DEFAULT_CREDENTIALS`
-- `ADO_PAT`
-- `ADO_BASIC_USERNAME`
-- `ADO_BASIC_PASSWORD`
-- `ADO_AUTH_HEADER`
-- `ADO_REQUEST_TIMEOUT_MS` (valfri, standard 45000 ms)
+### Serverns miljövariabler
 
-Vanligt minimum är:
+Ange dessa i serverpostens `env` eller i processens miljö. Exemplet visar standardvärden för Windows; tomma fält är inte konfigurerade. Servern kombinerar kända användarfiler, projektkonfiguration och processmiljön, där processmiljön normalt har företräde. För kommentarspärren gäller det särskilda undantaget nedan.
 
-- `ADO_BASE_URL`
-- någon form av autentisering
+| Inställning | Standardvärde | Beskrivning |
+|---|---|---|
+| `ADO_BASE_URL` | Saknas, måste anges | Collection-URL till Azure DevOps Server/TFS. |
+| `ADO_DEFAULT_PROJECT` | Saknas | Standardprojekt när verktygsanropet inte anger något projekt. |
+| `ADO_API_VERSION` | `5.1` | API-version för vanliga anrop. |
+| `ADO_COMMENTS_API_VERSION` | API-versionen följd av `-preview.3` | API-version för ärendekommentarer, normalt `5.1-preview.3`. Om den anges uttryckligen måste den ändras separat när API-versionen ändras. |
+| `ADO_USE_DEFAULT_CREDENTIALS` | Windows-inloggning på Windows om ingen annan autentisering anges | `true` väljer Windows-inloggning före alla andra autentiseringsalternativ. |
+| `ADO_AUTH_HEADER` | Saknas | Fullständig Authorization-header. |
+| `ADO_PAT` | Saknas | Personal access token. |
+| `ADO_BASIC_USERNAME` | Saknas | Användarnamn för basic-autentisering. |
+| `ADO_BASIC_PASSWORD` | Tomt | Lösenord för basic-autentisering. |
+| `ADO_REQUEST_TIMEOUT_MS` | `45000` | Timeout per anrop i millisekunder. |
+| `ADO_ALLOW_POSTING_COMMENTS` | `true` | `false` spärrar kommentarer och uppdateringar av kommentarer. |
+
+Vid annan autentisering än Windows: ändra `ADO_USE_DEFAULT_CREDENTIALS` i exemplet till `false` och ange önskade autentiseringsuppgifter. Ordningen är uttrycklig header, PAT och därefter basic; utan dessa används Windows-inloggning på Windows. Spara hemligheter i användarens miljö eller lokala klientkonfiguration, aldrig i repo:t.
+
+### Plugin- och automationsinställningar
+
+I en konfigurationsfil som servern läser anges dessa under `pluginSettings.exor-devops-onprem` som i Copilot-exemplet. Klienter som inte stöder extra fält i sin MCP-konfiguration kan använda miljövariablerna i stället.
+
+| Inställning | Standardvärde | Beskrivning |
+|---|---|---|
+| `allowPostingComments` | `true` | `false` spärrar skrivning av kommentarer, även automatisk PR-granskning. |
+| `automaticCodeReviewPR` | Inte konfigurerad; automatisk granskning är av | `true` aktiverar den experimentella automatiska PR-granskningen; `false` avaktiverar den och tar bort en hanterad hook. |
+| `automaticCodeReviewPRCommand` | Inte konfigurerat | Eget kommando för granskning. Utan kommando används Copilot CLI. Kommandot får sökvägen till promptfilen via `ADO_REVIEW_PROMPT_FILE` och ska skriva granskningsresultatet till standardutmatningen. |
+
+`ADO_AUTOMATIC_CODE_REVIEW_PR` och `ADO_AUTOMATIC_CODE_REVIEW_PR_COMMAND` kan användas som processmiljövariabler och har företräde framför motsvarande plugininställningar. `ADO_WORKSPACE_REPO_ROOT` kan ange arbetsrepo för hook-synkronisering; annars försöker servern med `INIT_CWD` och aktuell arbetskatalog.
 
 ## Tillåt kommentarer
 
@@ -150,13 +166,13 @@ Alternativt kan serverns kända lokala konfigurationsfiler använda:
 {
   "pluginSettings": {
     "exor-devops-onprem": {
-      "AllowPostingComments": false
+      "allowPostingComments": false
     }
   }
 }
 ```
 
-Inställningen kan också anges som `ADO_ALLOW_POSTING_COMMENTS=false` i serverns `env` eller i miljön. Ett `false` i någon lokal projekt- eller användarkonfiguration eller miljövariabel spärrar kommentarer även om en annan källa anger `true`. Starta om MCP-servern efter ändringen.
+Det tidigare namnet `AllowPostingComments` stöds fortfarande för befintliga installationer. Ett `false` i någon av dessa inställningar, i en lokal projekt- eller användarkonfiguration eller i miljövariabeln spärrar kommentarer även om en annan källa anger `true`. Ändra båda namnen om de finns i konfigurationen och kommentarer ska tillåtas. Starta om MCP-servern efter ändringen.
 
 ## Kodgranskning i PR
 

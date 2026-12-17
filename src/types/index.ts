@@ -22,6 +22,8 @@ export type LocalConfigServerEntry = {
 };
 
 export type LocalPluginSettingsEntry = {
+  allowPostingComments?: boolean;
+  /** @deprecated Use allowPostingComments. A false value continues to block writes. */
   AllowPostingComments?: boolean;
   automaticCodeReviewPR?: boolean;
   automaticCodeReviewPRCommand?: string;
