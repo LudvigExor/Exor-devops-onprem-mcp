@@ -20726,7 +20726,7 @@ async function main() {
   const server = new Server(
     {
       name: SERVER_NAME,
-      version: "0.2.2"
+      version: "0.2.3"
     },
     {
       capabilities: {
