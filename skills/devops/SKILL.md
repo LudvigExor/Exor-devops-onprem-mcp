@@ -37,6 +37,8 @@ När användaren ber om kodgranskning av en PR och inte uttryckligen säger "bar
 2. Skriv granskningen.
 3. Publicera exakt **en** sammanfattande kommentar via `ado_add_pull_request_comment`.
 
+Om kommentarsskrivning är avstängd med `AllowPostingComments`, presentera i stället resultatet i chatten. Försök inte kringgå spärren.
+
 Använd inte andra kommentarsvägar när MCP-verktyget finns.
 
 För `ado_add_pull_request_comment`:

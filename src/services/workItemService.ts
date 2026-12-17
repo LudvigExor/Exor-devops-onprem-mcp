@@ -1,3 +1,4 @@
+import { assertCommentPostingAllowed } from "../config/index.js";
 import { adoRequest } from "../client/adoClient.js";
 import {
   AI_COMMENT_PREFIX,
@@ -316,6 +317,7 @@ export async function addWorkItemComment(
   title: string,
   text: string,
 ): Promise<CommentResponse> {
+  assertCommentPostingAllowed(config);
   return adoRequest<CommentResponse>(
     config,
     `/${encodePathSegment(project)}/_apis/wit/workItems/${workItemId}/comments`,
@@ -339,6 +341,7 @@ export async function updateWorkItemComment(
   title: string,
   text: string,
 ): Promise<CommentResponse> {
+  assertCommentPostingAllowed(config);
   await assertWorkItemCommentIsAiGenerated(config, project, workItemId, commentId);
 
   return adoRequest<CommentResponse>(

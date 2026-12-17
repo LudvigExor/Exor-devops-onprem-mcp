@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { adoRequest } from "../client/adoClient.js";
+import { allowPostingComments } from "../config/index.js";
 import {
   DEFAULT_AUTO_REVIEW_PROMPT_MAX_CHARS,
   ensureProject,
@@ -379,11 +380,12 @@ export async function runAutoReviewTrigger(argv: string[]): Promise<void> {
 
   const pluginRoot = resolvePluginRoot();
   const settings = await readLocalAutomationSettings(pluginRoot, repoRoot);
-  if (!settings?.automaticCodeReviewPR) {
+  if (!settings?.automaticCodeReviewPR || !allowPostingComments(repoRoot)) {
     return;
   }
 
   const config = readConfigFromValues(settings.env);
+  if (config.allowPostingComments === false) return;
   const project = ensureProject(undefined, config);
   const repository = await resolveRepositoryForWorkspace(config, project, repoRoot);
   const sourceRefName = `refs/heads/${branch}`;

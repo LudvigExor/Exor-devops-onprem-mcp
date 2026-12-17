@@ -425,6 +425,30 @@ export function resolveAuth(config: NodeJS.ProcessEnv): Pick<ServerConfig, "auth
   };
 }
 
+export function allowPostingComments(repoRoot = process.cwd()): boolean {
+  const candidates = [...getWorkspaceConfigCandidatesSync(repoRoot), ...getUserConfigCandidates()];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    try {
+      const config = readJsonFileSync<LocalConfigFile>(candidate);
+      const setting = getPluginSettingsEntry(config)?.AllowPostingComments;
+      if (setting !== undefined && setting !== true) return false;
+      const value = getMatchingServerEntry(config, resolvePluginRoot())?.env?.ADO_ALLOW_POSTING_COMMENTS;
+      if (value && !isUnexpandedEnvTemplate(value) && !parseBooleanFlag(value, false)) return false;
+    } catch {
+      // Ignore unrelated or malformed optional client configuration.
+    }
+  }
+  const value = process.env.ADO_ALLOW_POSTING_COMMENTS;
+  return !value || isUnexpandedEnvTemplate(value) || parseBooleanFlag(value, false);
+}
+
+export function assertCommentPostingAllowed(config: ServerConfig): void {
+  if (config.allowPostingComments === false) {
+    throw new Error("Kommentarer är avstängda med AllowPostingComments. Svara i chatten i stället.");
+  }
+}
+
 export function readConfigFromValues(values: Record<string, string | undefined>): ServerConfig {
   const cleanedValues = normalizeNonEmptyStringRecord(values);
   const auth = resolveAuth(cleanedValues);
@@ -440,6 +464,7 @@ export function readConfigFromValues(values: Record<string, string | undefined>)
 
   return {
     baseUrl: normalizeBaseUrl(baseUrl),
+    allowPostingComments: cleanedValues.ADO_ALLOW_POSTING_COMMENTS === undefined || parseBooleanFlag(cleanedValues.ADO_ALLOW_POSTING_COMMENTS, false),
     apiVersion,
     commentsApiVersion: cleanedValues.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
     defaultProject: cleanedValues.ADO_DEFAULT_PROJECT?.trim() || undefined,
@@ -457,7 +482,9 @@ export function readConfig(): ServerConfig {
   );
   const workspaceEnv = readWorkspaceServerEnvSync(pluginRoot);
   const userEnv = readUserServerEnvSync(pluginRoot);
-  return readConfigFromValues(mergeStringRecords(userEnv, workspaceEnv, processEnv));
+  const config = readConfigFromValues(mergeStringRecords(userEnv, workspaceEnv, processEnv));
+  config.allowPostingComments = config.allowPostingComments !== false && allowPostingComments();
+  return config;
 }
 
 export function ensureProject(project: string | undefined, config: ServerConfig): string {

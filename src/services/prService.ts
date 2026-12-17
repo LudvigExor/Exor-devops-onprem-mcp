@@ -1,3 +1,4 @@
+import { assertCommentPostingAllowed } from "../config/index.js";
 import { adoRequest } from "../client/adoClient.js";
 import {
   AI_COMMENT_PREFIX,
@@ -228,6 +229,7 @@ export async function addPullRequestComment(
   title: string,
   text: string,
 ): Promise<PullRequestThreadResponse> {
+  assertCommentPostingAllowed(config);
   return adoRequest<PullRequestThreadResponse>(
     config,
     `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads`,
@@ -257,6 +259,7 @@ export async function updatePullRequestComment(
   title: string,
   text: string,
 ): Promise<PullRequestCommentResponse> {
+  assertCommentPostingAllowed(config);
   return adoRequest<PullRequestCommentResponse>(
     config,
     `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads/${threadId}/comments/${commentId}`,
@@ -279,6 +282,7 @@ export async function replyPullRequestThread(
   text: string,
   parentCommentId?: number,
 ): Promise<PullRequestCommentResponse> {
+  assertCommentPostingAllowed(config);
   return adoRequest<PullRequestCommentResponse>(
     config,
     `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads/${threadId}/comments`,

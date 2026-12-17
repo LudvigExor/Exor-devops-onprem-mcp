@@ -15881,6 +15881,27 @@ function resolveAuth(config2) {
     authMode: "anonymous"
   };
 }
+function allowPostingComments(repoRoot = process.cwd()) {
+  const candidates = [...getWorkspaceConfigCandidatesSync(repoRoot), ...getUserConfigCandidates()];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    try {
+      const config2 = readJsonFileSync(candidate);
+      const setting = getPluginSettingsEntry(config2)?.AllowPostingComments;
+      if (setting !== void 0 && setting !== true) return false;
+      const value2 = getMatchingServerEntry(config2, resolvePluginRoot())?.env?.ADO_ALLOW_POSTING_COMMENTS;
+      if (value2 && !isUnexpandedEnvTemplate(value2) && !parseBooleanFlag(value2, false)) return false;
+    } catch {
+    }
+  }
+  const value = process.env.ADO_ALLOW_POSTING_COMMENTS;
+  return !value || isUnexpandedEnvTemplate(value) || parseBooleanFlag(value, false);
+}
+function assertCommentPostingAllowed(config2) {
+  if (config2.allowPostingComments === false) {
+    throw new Error("Kommentarer \xE4r avst\xE4ngda med AllowPostingComments. Svara i chatten i st\xE4llet.");
+  }
+}
 function readConfigFromValues(values) {
   const cleanedValues = normalizeNonEmptyStringRecord(values);
   const auth = resolveAuth(cleanedValues);
@@ -15893,6 +15914,7 @@ function readConfigFromValues(values) {
   const requestTimeoutMs = timeoutStr ? Number(timeoutStr) : DEFAULT_REQUEST_TIMEOUT_MS;
   return {
     baseUrl: normalizeBaseUrl(baseUrl),
+    allowPostingComments: cleanedValues.ADO_ALLOW_POSTING_COMMENTS === void 0 || parseBooleanFlag(cleanedValues.ADO_ALLOW_POSTING_COMMENTS, false),
     apiVersion,
     commentsApiVersion: cleanedValues.ADO_COMMENTS_API_VERSION?.trim() || `${apiVersion}-preview.3`,
     defaultProject: cleanedValues.ADO_DEFAULT_PROJECT?.trim() || void 0,
@@ -15909,7 +15931,9 @@ function readConfig() {
   );
   const workspaceEnv = readWorkspaceServerEnvSync(pluginRoot);
   const userEnv = readUserServerEnvSync(pluginRoot);
-  return readConfigFromValues(mergeStringRecords(userEnv, workspaceEnv, processEnv));
+  const config2 = readConfigFromValues(mergeStringRecords(userEnv, workspaceEnv, processEnv));
+  config2.allowPostingComments = config2.allowPostingComments !== false && allowPostingComments();
+  return config2;
 }
 function ensureProject(project, config2) {
   const resolvedProject = project?.trim() || config2.defaultProject;
@@ -16258,6 +16282,7 @@ async function assertPullRequestCommentIsAiGenerated(config2, project, repositor
   }
 }
 async function addPullRequestComment(config2, project, repository, pullRequestId, title, text) {
+  assertCommentPostingAllowed(config2);
   return adoRequest(
     config2,
     `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads`,
@@ -16277,6 +16302,7 @@ async function addPullRequestComment(config2, project, repository, pullRequestId
   );
 }
 async function updatePullRequestComment(config2, project, repository, pullRequestId, threadId, commentId, title, text) {
+  assertCommentPostingAllowed(config2);
   return adoRequest(
     config2,
     `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads/${threadId}/comments/${commentId}`,
@@ -16289,6 +16315,7 @@ async function updatePullRequestComment(config2, project, repository, pullReques
   );
 }
 async function replyPullRequestThread(config2, project, repository, pullRequestId, threadId, title, text, parentCommentId) {
+  assertCommentPostingAllowed(config2);
   return adoRequest(
     config2,
     `/${encodePathSegment(project)}/_apis/git/repositories/${encodePathSegment(repository)}/pullRequests/${pullRequestId}/threads/${threadId}/comments`,
@@ -17696,6 +17723,7 @@ async function assertWorkItemCommentIsAiGenerated(config2, project, workItemId, 
   }
 }
 async function addWorkItemComment(config2, project, workItemId, title, text) {
+  assertCommentPostingAllowed(config2);
   return adoRequest(
     config2,
     `/${encodePathSegment(project)}/_apis/wit/workItems/${workItemId}/comments`,
@@ -17711,6 +17739,7 @@ async function addWorkItemComment(config2, project, workItemId, title, text) {
   );
 }
 async function updateWorkItemComment(config2, project, workItemId, commentId, title, text) {
+  assertCommentPostingAllowed(config2);
   await assertWorkItemCommentIsAiGenerated(config2, project, workItemId, commentId);
   return adoRequest(
     config2,
@@ -18405,10 +18434,11 @@ async function runAutoReviewTrigger(argv) {
   }
   const pluginRoot = resolvePluginRoot();
   const settings = await readLocalAutomationSettings(pluginRoot, repoRoot);
-  if (!settings?.automaticCodeReviewPR) {
+  if (!settings?.automaticCodeReviewPR || !allowPostingComments(repoRoot)) {
     return;
   }
   const config2 = readConfigFromValues(settings.env);
+  if (config2.allowPostingComments === false) return;
   const project = ensureProject(void 0, config2);
   const repository = await resolveRepositoryForWorkspace(config2, project, repoRoot);
   const sourceRefName = `refs/heads/${branch}`;
@@ -19882,9 +19912,9 @@ async function dispatchTool(name, args) {
       const config2 = readConfig();
       return toTextResult({
         server: SERVER_NAME,
-        readonly: false,
-        commentWriteEnabled: true,
-        pullRequestCommentWriteEnabled: true,
+        readonly: config2.allowPostingComments === false,
+        commentWriteEnabled: config2.allowPostingComments !== false,
+        pullRequestCommentWriteEnabled: config2.allowPostingComments !== false,
         pullRequestApprovalEnabled: false,
         pullRequestDeclineEnabled: false,
         pullRequestVoteEnabled: false,
@@ -20140,6 +20170,7 @@ async function dispatchTool(name, args) {
     }
     case "ado_add_pull_request_comment": {
       const config2 = readConfig();
+      assertCommentPostingAllowed(config2);
       const repository = asString(args.repository);
       const pullRequestId = asNumber(args.pullRequestId);
       const title = asString(args.title) ?? DEFAULT_PR_REVIEW_TITLE;
@@ -20165,6 +20196,7 @@ async function dispatchTool(name, args) {
     }
     case "ado_update_pull_request_comment": {
       const config2 = readConfig();
+      assertCommentPostingAllowed(config2);
       const repository = asString(args.repository);
       const pullRequestId = asNumber(args.pullRequestId);
       const threadId = asNumber(args.threadId);
@@ -20209,6 +20241,7 @@ async function dispatchTool(name, args) {
     }
     case "ado_reply_pull_request_thread": {
       const config2 = readConfig();
+      assertCommentPostingAllowed(config2);
       const repository = asString(args.repository);
       const pullRequestId = asNumber(args.pullRequestId);
       const threadId = asNumber(args.threadId);
@@ -20528,6 +20561,7 @@ async function dispatchTool(name, args) {
     }
     case "ado_add_work_item_comment": {
       const config2 = readConfig();
+      assertCommentPostingAllowed(config2);
       const resolvedProject = ensureProject(asString(args.project), config2);
       const workItemId = asNumber(args.workItemId);
       if (!workItemId || workItemId < 1) {
@@ -20547,6 +20581,7 @@ async function dispatchTool(name, args) {
     }
     case "ado_update_work_item_comment": {
       const config2 = readConfig();
+      assertCommentPostingAllowed(config2);
       const resolvedProject = ensureProject(asString(args.project), config2);
       const workItemId = asNumber(args.workItemId);
       const commentId = asNumber(args.commentId);

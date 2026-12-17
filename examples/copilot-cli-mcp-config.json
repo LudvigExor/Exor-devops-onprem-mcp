@@ -17,7 +17,8 @@
   },
   "pluginSettings": {
     "exor-devops-onprem": {
-      "automaticCodeReviewPR": false
+      "automaticCodeReviewPR": false,
+      "AllowPostingComments": true
     }
   }
 }

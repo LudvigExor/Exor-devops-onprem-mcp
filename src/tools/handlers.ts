@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { adoRequest } from "../client/adoClient.js";
-import { ensureProject, readConfig, SERVER_NAME } from "../config/index.js";
+import { assertCommentPostingAllowed, ensureProject, readConfig, SERVER_NAME } from "../config/index.js";
 import { DEFAULT_PR_REVIEW_TITLE, mapComment } from "../formatters/comment.js";
 import {
   buildReviewDiffFiles,
@@ -78,9 +78,9 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
 
       return toTextResult({
         server: SERVER_NAME,
-        readonly: false,
-        commentWriteEnabled: true,
-        pullRequestCommentWriteEnabled: true,
+        readonly: config.allowPostingComments === false,
+        commentWriteEnabled: config.allowPostingComments !== false,
+        pullRequestCommentWriteEnabled: config.allowPostingComments !== false,
         pullRequestApprovalEnabled: false,
         pullRequestDeclineEnabled: false,
         pullRequestVoteEnabled: false,
@@ -365,6 +365,7 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
 
     case "ado_add_pull_request_comment": {
       const config = readConfig();
+      assertCommentPostingAllowed(config);
       const repository = asString(args.repository);
       const pullRequestId = asNumber(args.pullRequestId);
       const title = asString(args.title) ?? DEFAULT_PR_REVIEW_TITLE;
@@ -393,6 +394,7 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
 
     case "ado_update_pull_request_comment": {
       const config = readConfig();
+      assertCommentPostingAllowed(config);
       const repository = asString(args.repository);
       const pullRequestId = asNumber(args.pullRequestId);
       const threadId = asNumber(args.threadId);
@@ -440,6 +442,7 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
 
     case "ado_reply_pull_request_thread": {
       const config = readConfig();
+      assertCommentPostingAllowed(config);
       const repository = asString(args.repository);
       const pullRequestId = asNumber(args.pullRequestId);
       const threadId = asNumber(args.threadId);
@@ -800,6 +803,7 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
 
     case "ado_add_work_item_comment": {
       const config = readConfig();
+      assertCommentPostingAllowed(config);
       const resolvedProject = ensureProject(asString(args.project), config);
       const workItemId = asNumber(args.workItemId);
       if (!workItemId || workItemId < 1) {
@@ -823,6 +827,7 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
 
     case "ado_update_work_item_comment": {
       const config = readConfig();
+      assertCommentPostingAllowed(config);
       const resolvedProject = ensureProject(asString(args.project), config);
       const workItemId = asNumber(args.workItemId);
       const commentId = asNumber(args.commentId);

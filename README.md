@@ -174,6 +174,22 @@ Vanligt minimum är:
 - `ADO_BASE_URL`
 - någon form av autentisering
 
+## Tillåt kommentarer
+
+Sätt `pluginSettings.exor-devops-onprem.AllowPostingComments` till `false` i din lokala MCP-konfiguration för att hindra pluginet från att skapa eller uppdatera kommentarer i ärenden och PR:er, inklusive svar i trådar och automatisk PR-granskning. Agenten ska då svara i chatten. Standardvärdet är `true` för befintliga installationer.
+
+```json
+{
+  "pluginSettings": {
+    "exor-devops-onprem": {
+      "AllowPostingComments": false
+    }
+  }
+}
+```
+
+Inställningen kan också anges som `ADO_ALLOW_POSTING_COMMENTS=false` i serverns `env` eller i miljön. Ett `false` i någon lokal projekt- eller användarkonfiguration eller miljövariabel spärrar kommentarer även om en annan källa anger `true`. Starta om MCP-servern efter ändringen.
+
 ## Kodgranskning i PR
 
 Du kan be agenten kodgranska en PR och posta resultatet i PR:n.

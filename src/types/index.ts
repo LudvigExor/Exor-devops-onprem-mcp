@@ -9,6 +9,7 @@ export type ServerConfig = {
   authMode: "header" | "pat" | "basic" | "windows" | "anonymous";
   useDefaultCredentials: boolean;
   requestTimeoutMs?: number;
+  allowPostingComments?: boolean;
 };
 
 export type LocalConfigServerEntry = {
@@ -21,6 +22,7 @@ export type LocalConfigServerEntry = {
 };
 
 export type LocalPluginSettingsEntry = {
+  AllowPostingComments?: boolean;
   automaticCodeReviewPR?: boolean;
   automaticCodeReviewPRCommand?: string;
 };
