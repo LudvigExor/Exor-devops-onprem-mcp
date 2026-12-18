@@ -3,7 +3,7 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 export const tools: Tool[] = [
   {
     name: "ado_connection_info",
-    description: "Inspect effective Azure DevOps connection, project and auth configuration.",
+    description: "Inspect effective Azure DevOps connection, project, auth and comment-writing permissions. Check commentWriteEnabled and pullRequestCommentWriteEnabled before posting.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -258,7 +258,7 @@ export const tools: Tool[] = [
   },
   {
     name: "ado_add_pull_request_comment",
-    description: "Post a review comment thread to an Azure DevOps pull request using the required AI format.",
+    description: "Preferred tool for posting a new PR review when requested and comment writing is enabled. Automatically adds the AI-generated prefix and defaults the title to 'Kodgranskning av AI'. Do not post via another tool or direct API if this tool is disabled or fails.",
     inputSchema: {
       type: "object",
       properties: {
@@ -289,7 +289,7 @@ export const tools: Tool[] = [
   },
   {
     name: "ado_update_pull_request_comment",
-    description: "Update an existing AI-generated pull request review comment. Only AI-formatted comments can be updated.",
+    description: "Preferred tool for updating an existing AI-generated PR review when requested and comment writing is enabled. Automatically adds the AI prefix; only AI-formatted comments can be updated. Do not bypass a disabled or failed tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -328,7 +328,7 @@ export const tools: Tool[] = [
   },
   {
     name: "ado_reply_pull_request_thread",
-    description: "Reply to an existing pull request comment thread using the required AI format.",
+    description: "Preferred tool for replying to a PR thread when requested and comment writing is enabled. Automatically adds the AI-generated prefix. Do not bypass a disabled or failed tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -700,7 +700,7 @@ export const tools: Tool[] = [
   },
   {
     name: "ado_add_work_item_comment",
-    description: "Add an AI-formatted comment to a work item in Azure DevOps Server.",
+    description: "Preferred tool for posting a work item comment when requested and comment writing is enabled. Automatically adds the AI-generated prefix. Do not post via another tool or direct API if this tool is disabled or fails.",
     inputSchema: {
       type: "object",
       properties: {
@@ -727,7 +727,7 @@ export const tools: Tool[] = [
   },
   {
     name: "ado_update_work_item_comment",
-    description: "Update a work item comment using the AI comment format.",
+    description: "Preferred tool for updating an existing AI-generated work item comment when requested and comment writing is enabled. Automatically adds the AI-generated prefix. Do not bypass a disabled or failed tool.",
     inputSchema: {
       type: "object",
       properties: {

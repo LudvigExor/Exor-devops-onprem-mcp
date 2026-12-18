@@ -84,6 +84,8 @@ npm run setup:prod -- --repo-root C:\path\to\your-project
 
 Det skapar eller uppdaterar repoets `.mcp.json` och ett hanterat block i `AGENTS.md`.
 
+Instruktionsblocket anger att agenten ska använda serverns kommentarverktyg när en kommentar ska postas, och att den ska svara i chatten om kommentarsskrivning är avstängd eller verktyget inte fungerar. Kör setup igen för att uppdatera blocket i projekt där det redan finns. Servern skickar även motsvarande instruktioner vid MCP-anslutning, men hur de används beror på klienten.
+
 Setup skriver även användarkonfiguration för flera klienter som standard. Kontrollera resultatet och klientens krav på filplats och format. Om du uttryckligen vill styra flaggan:
 
 ```powershell

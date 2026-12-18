@@ -37,12 +37,12 @@ När användaren ber om kodgranskning av en PR och inte uttryckligen säger "bar
 2. Skriv granskningen.
 3. Publicera exakt **en** sammanfattande kommentar via `ado_add_pull_request_comment`.
 
-Om kommentarsskrivning är avstängd med `allowPostingComments`, presentera i stället resultatet i chatten. Försök inte kringgå spärren.
-
-Använd inte andra kommentarsvägar när MCP-verktyget finns.
+Kontrollera `commentWriteEnabled` och `pullRequestCommentWriteEnabled` med `ado_connection_info`. Om kommentarsskrivning är avstängd med `allowPostingComments`, verktyget inte är tillgängligt eller anropet misslyckas, presentera resultatet i chatten och förklara hindret. Kringgå inte spärren eller felet med andra verktyg, CLI eller direkta API-anrop.
 
 För `ado_add_pull_request_comment`:
 
 - använd titel `Kodgranskning av AI` om inte användaren anger annan titel
 - skicka endast granskningsinnehållet i `text` (utan eget `AI-genererad kommentar:`-prefix)
 - posta inte flera toppnivåkommentarer om det inte efterfrågas uttryckligen
+
+För work item-kommentarer, använd `ado_add_work_item_comment`, för PR-trådsvar `ado_reply_pull_request_thread` och vid uppdatering motsvarande `ado_update_*_comment`. Även dessa verktyg lägger automatiskt till AI-prefixet. Respektera alltid önskemål om enbart analys i chatten.

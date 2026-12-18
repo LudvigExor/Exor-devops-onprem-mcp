@@ -16,12 +16,13 @@ async function main() {
   const server = new Server(
     {
       name: SERVER_NAME,
-      version: "0.2.4",
+      version: "0.2.5",
     },
     {
       capabilities: {
         tools: {},
       },
+      instructions: "When asked to post an Azure DevOps PR or work item comment, prefer this server's comment tools. Use ado_add_pull_request_comment for a new PR review, ado_reply_pull_request_thread for a reply, and ado_add_work_item_comment for a work item; use the corresponding update tool for an existing AI comment. The tools add the AI-generated prefix automatically; the default PR review title is Kodgranskning av AI. Check ado_connection_info for commentWriteEnabled and pullRequestCommentWriteEnabled. If posting is disabled, or the tools are unavailable or fail, do not bypass the restriction with another tool, CLI, or direct API: explain the issue and provide the result in chat. Respect requests for chat-only analysis.",
     },
   );
 

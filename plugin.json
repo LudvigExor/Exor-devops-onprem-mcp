@@ -1,7 +1,7 @@
 {
   "name": "exor-devops-onprem",
   "description": "Azure DevOps Server / TFS on-prem MCP server and agent skill",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "author": {
     "name": "Exor"
   },

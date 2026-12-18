@@ -18012,10 +18012,13 @@ function getManagedAgentGuideText(serverName) {
     `- Anv\xE4nd MCP-servern \`${serverName}\` f\xF6r Azure DevOps Server / TFS on-prem.`,
     "- L\xE4s i f\xF6rsta hand work items, PR:er, diffar, commits och builds via MCP-verktygen.",
     "- Till\xE5tna skrivoperationer \xE4r endast work item-kommentarer och PR-kommentarer.",
+    "- N\xE4r anv\xE4ndaren vill posta en kommentar, anv\xE4nd denna servers kommentarverktyg: ado_add_pull_request_comment f\xF6r en ny PR-kommentar, ado_reply_pull_request_thread f\xF6r tr\xE5dsvar och ado_add_work_item_comment f\xF6r \xE4renden. Anv\xE4nd motsvarande update-verktyg f\xF6r uppdateringar.",
+    "- Kontrollera kommentarstillst\xE5nd med ado_connection_info. Om kommentarsskrivning \xE4r avst\xE4ngd, verktyget saknas eller anropet misslyckas: skriv resultatet i chatten och kringg\xE5 inte sp\xE4rren med andra verktyg eller direkta API-anrop.",
+    "- Verktygen l\xE4gger automatiskt till AI-prefixet; anv\xE4nd normalt titeln Kodgranskning av AI f\xF6r PR-granskningar. Respektera \xF6nskem\xE5l om enbart analys i chatten.",
     "- \xC4ndra inte work item-status eller f\xE4lt via MCP.",
     "- Godk\xE4nn, avb\xF6j eller merga inte pull requests via MCP.",
-    "- N\xE4r PR-kodgranskning efterfr\xE5gas ska resultatet postas som en sammanfattande kommentar i PR:n.",
-    "- N\xE4r kodgranskning utg\xE5r fr\xE5n ett work item ska associerade completed PR:er/commits hittas och sammanfattningen postas som kommentar i \xE4rendet.",
+    "- N\xE4r PR-kodgranskning efterfr\xE5gas, posta en sammanfattande kommentar i PR:n om det \xE4r till\xE5tet och anv\xE4ndaren inte bett om enbart analys.",
+    "- N\xE4r kodgranskning utg\xE5r fr\xE5n ett work item, hitta associerade completed PR:er/commits och posta sammanfattningen i \xE4rendet om det \xE4r till\xE5tet och anv\xE4ndaren inte bett om enbart analys.",
     "- H\xE5ll AI-kommentarer korta, konkreta och p\xE5 samma spr\xE5k som underlaget.",
     "- Svenska tecken (\xE5, \xE4, \xF6) ska bevaras n\xE4r texten \xE4r p\xE5 svenska.",
     MANAGED_AGENT_GUIDE_END
@@ -18517,7 +18520,7 @@ async function runAutoReviewTrigger(argv) {
 var tools = [
   {
     name: "ado_connection_info",
-    description: "Inspect effective Azure DevOps connection, project and auth configuration.",
+    description: "Inspect effective Azure DevOps connection, project, auth and comment-writing permissions. Check commentWriteEnabled and pullRequestCommentWriteEnabled before posting.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -18772,7 +18775,7 @@ var tools = [
   },
   {
     name: "ado_add_pull_request_comment",
-    description: "Post a review comment thread to an Azure DevOps pull request using the required AI format.",
+    description: "Preferred tool for posting a new PR review when requested and comment writing is enabled. Automatically adds the AI-generated prefix and defaults the title to 'Kodgranskning av AI'. Do not post via another tool or direct API if this tool is disabled or fails.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18803,7 +18806,7 @@ var tools = [
   },
   {
     name: "ado_update_pull_request_comment",
-    description: "Update an existing AI-generated pull request review comment. Only AI-formatted comments can be updated.",
+    description: "Preferred tool for updating an existing AI-generated PR review when requested and comment writing is enabled. Automatically adds the AI prefix; only AI-formatted comments can be updated. Do not bypass a disabled or failed tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18842,7 +18845,7 @@ var tools = [
   },
   {
     name: "ado_reply_pull_request_thread",
-    description: "Reply to an existing pull request comment thread using the required AI format.",
+    description: "Preferred tool for replying to a PR thread when requested and comment writing is enabled. Automatically adds the AI-generated prefix. Do not bypass a disabled or failed tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -19214,7 +19217,7 @@ var tools = [
   },
   {
     name: "ado_add_work_item_comment",
-    description: "Add an AI-formatted comment to a work item in Azure DevOps Server.",
+    description: "Preferred tool for posting a work item comment when requested and comment writing is enabled. Automatically adds the AI-generated prefix. Do not post via another tool or direct API if this tool is disabled or fails.",
     inputSchema: {
       type: "object",
       properties: {
@@ -19241,7 +19244,7 @@ var tools = [
   },
   {
     name: "ado_update_work_item_comment",
-    description: "Update a work item comment using the AI comment format.",
+    description: "Preferred tool for updating an existing AI-generated work item comment when requested and comment writing is enabled. Automatically adds the AI-generated prefix. Do not bypass a disabled or failed tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -20726,12 +20729,13 @@ async function main() {
   const server = new Server(
     {
       name: SERVER_NAME,
-      version: "0.2.4"
+      version: "0.2.5"
     },
     {
       capabilities: {
         tools: {}
-      }
+      },
+      instructions: "When asked to post an Azure DevOps PR or work item comment, prefer this server's comment tools. Use ado_add_pull_request_comment for a new PR review, ado_reply_pull_request_thread for a reply, and ado_add_work_item_comment for a work item; use the corresponding update tool for an existing AI comment. The tools add the AI-generated prefix automatically; the default PR review title is Kodgranskning av AI. Check ado_connection_info for commentWriteEnabled and pullRequestCommentWriteEnabled. If posting is disabled, or the tools are unavailable or fail, do not bypass the restriction with another tool, CLI, or direct API: explain the issue and provide the result in chat. Respect requests for chat-only analysis."
     }
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
